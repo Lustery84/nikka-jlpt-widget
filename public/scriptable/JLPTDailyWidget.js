@@ -20,6 +20,17 @@ const FOLDER_NAME = "nikka-jlpt";
 const DATA_FILE = "widget-pack.json";
 const STATE_FILE = "state.json";
 
+function monoFont(size, bold) {
+  if (bold) {
+    return typeof Font.boldMonospacedSystemFont === "function"
+      ? Font.boldMonospacedSystemFont(size)
+      : Font.boldSystemFont(size);
+  }
+  return typeof Font.regularMonospacedSystemFont === "function"
+    ? Font.regularMonospacedSystemFont(size)
+    : Font.systemFont(size);
+}
+
 // ---------- Deterministic PRNG (matches Web App useStudyStore.ts) ----------
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -126,13 +137,17 @@ async function ensurePack(fm, dir, forceDownload) {
   if (DATA_URL.includes("YOUR_HOSTED_URL")) {
     return null;
   }
-  const req = new Request(DATA_URL);
-  req.timeoutInterval = 25;
-  const raw = await req.loadString();
-  const parsed = JSON.parse(raw);
-  if (parsed && parsed.g && parsed.v && parsed.k) {
-    fm.writeString(dataPath, raw);
-    return parsed;
+  try {
+    const req = new Request(DATA_URL);
+    req.timeoutInterval = 25;
+    const raw = await req.loadString();
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.g && parsed.v && parsed.k) {
+      fm.writeString(dataPath, raw);
+      return parsed;
+    }
+  } catch (e) {
+    return null;
   }
   return null;
 }
@@ -213,32 +228,32 @@ function addBar(parent, opts) {
   metaRow.layoutHorizontally();
   metaRow.centerAlignContent();
 
-  const lbl = metaRow.addText(label.toUpperCase());
+  const lbl = metaRow.addText(String(label || "").toUpperCase());
   lbl.font = Font.boldSystemFont(9);
   lbl.textColor = new Color("#98A2B3");
 
   metaRow.addSpacer(5);
 
-  const lvBadge = metaRow.addText(level);
-  lvBadge.font = Font.boldMonospacedSystemFont(9);
+  const lvBadge = metaRow.addText(String(level || ""));
+  lvBadge.font = monoFont(9, true);
   lvBadge.textColor = new Color("#E03E2D");
 
   metaRow.addSpacer(5);
 
   const cnt = metaRow.addText(`${pos}/${total}`);
-  cnt.font = Font.monospacedSystemFont(9);
+  cnt.font = monoFont(9, false);
   cnt.textColor = new Color("#667085");
 
   content.addSpacer(compact ? 1 : 2);
 
-  const mainTxt = content.addText(primary);
+  const mainTxt = content.addText(String(primary || ""));
   mainTxt.font = Font.boldSystemFont(compact ? 13 : 15);
   mainTxt.textColor = new Color("#F3F5F8");
   mainTxt.lineLimit = 1;
 
   if (!compact && secondary) {
     content.addSpacer(1);
-    const subTxt = content.addText(secondary);
+    const subTxt = content.addText(String(secondary));
     subTxt.font = Font.systemFont(11);
     subTxt.textColor = new Color("#98A2B3");
     subTxt.lineLimit = 1;
@@ -260,11 +275,12 @@ function addBar(parent, opts) {
   btnTxt.textColor = Color.white();
 }
 
-function buildWidget(pack, state) {
+function buildWidget(pack, state, familyOverride) {
   const widget = new ListWidget();
   widget.backgroundColor = new Color("#0B0D10");
-  const isMedium = config.widgetFamily === "medium";
-  const isSmall = config.widgetFamily === "small";
+  const family = familyOverride || config.widgetFamily;
+  const isMedium = family === "medium";
+  const isSmall = family === "small";
   widget.setPadding(isMedium ? 10 : 12, 12, isMedium ? 10 : 12, 12);
 
   if (!pack) {
@@ -337,7 +353,7 @@ function buildWidget(pack, state) {
     hdr.addSpacer();
 
     const todayTag = hdr.addText(`Hôm nay ${state.todayCount}`);
-    todayTag.font = Font.boldMonospacedSystemFont(10);
+    todayTag.font = monoFont(10, true);
     todayTag.textColor = new Color("#E03E2D");
 
     widget.addSpacer(8);
@@ -522,7 +538,8 @@ async function run() {
     if (idx === 0) {
       await widget.presentLarge();
     } else if (idx === 1) {
-      await widget.presentMedium();
+      const med = buildWidget(pack, state, "medium");
+      await med.presentMedium();
     } else if (idx === 2) {
       const lvls = ["ALL", "N5", "N4", "N3"];
       state.lvl = lvls[(lvls.indexOf(state.lvl) + 1) % lvls.length];
