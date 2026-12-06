@@ -1,0 +1,685 @@
+import { useMemo } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowSquareOut,
+  Check,
+  SpeakerHigh,
+  X,
+} from '@phosphor-icons/react';
+import type {
+  GrammarItem,
+  KanjiItem,
+  TrackKey,
+  VocabItem,
+} from '../types';
+
+interface DetailSheetProps {
+  track: TrackKey | null;
+  grammarItem: GrammarItem | null;
+  vocabItem: VocabItem | null;
+  kanjiItem: KanjiItem | null;
+  allVocab: VocabItem[];
+  onClose: () => void;
+  onNext: (track: TrackKey) => void;
+  onPrev: (track: TrackKey) => void;
+  onPlayAudio: (key: string, url: string | null | undefined, text: string) => void;
+  playingKey: string | null;
+}
+
+export function DetailSheet({
+  track,
+  grammarItem,
+  vocabItem,
+  kanjiItem,
+  allVocab,
+  onClose,
+  onNext,
+  onPrev,
+  onPlayAudio,
+  playingKey,
+}: DetailSheetProps) {
+  const relatedVocab = useMemo(() => {
+    if (track !== 'kanji' || !kanjiItem) return [];
+    const ch = kanjiItem.kanji;
+    const seen = new Set<string>();
+    const out: VocabItem[] = [];
+    for (const v of allVocab) {
+      if (!v.word.includes(ch)) continue;
+      const base = v.word.replace(/（.*?）|\(.*?\)/g, '').trim();
+      if (seen.has(base)) continue;
+      seen.add(base);
+      out.push(v);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [track, kanjiItem, allVocab]);
+
+  const isOpen =
+    (track === 'grammar' && !!grammarItem) ||
+    (track === 'vocab' && !!vocabItem) ||
+    (track === 'kanji' && !!kanjiItem);
+
+  return (
+    <AnimatePresence>
+      {isOpen && track && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+        >
+          {/* Backdrop */}
+          <div
+            onClick={onClose}
+            className="absolute inset-0 bg-black/65 backdrop-blur-xs"
+          />
+
+          {/* Sheet */}
+          <motion.div
+            initial={{ y: '100%', opacity: 0.8 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: '100%', opacity: 0.8 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+            className="relative z-10 flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-t-2xl border sm:rounded-2xl"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            {/* Header */}
+            <div
+              className="flex items-center justify-between border-b px-5 py-3.5"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className="rounded-md px-2 py-0.5 font-mono text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  {track === 'grammar' && grammarItem?.level}
+                  {track === 'vocab' && vocabItem?.level}
+                  {track === 'kanji' && kanjiItem?.level}
+                </span>
+                <span
+                  className="text-xs font-semibold uppercase tracking-[0.08em]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {track === 'grammar'
+                    ? 'Chi tiết ngữ pháp'
+                    : track === 'vocab'
+                      ? 'Chi tiết từ vựng'
+                      : 'Chi tiết Hán tự'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={onClose}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border transition-transform active:scale-95"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <X size={16} weight="bold" />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              {track === 'grammar' && grammarItem && (
+                <>
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <h2 className="font-jp text-2xl font-bold leading-snug tracking-tight">
+                        {grammarItem.pattern}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPlayAudio(
+                            `detail-g-${grammarItem.id}`,
+                            null,
+                            grammarItem.pattern.replace(/[～〜（）()\/／]/g, ' ')
+                          )
+                        }
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-95"
+                        style={{
+                          backgroundColor:
+                            playingKey === `detail-g-${grammarItem.id}`
+                              ? 'var(--accent)'
+                              : 'var(--bg-elevated)',
+                          borderColor: 'var(--border-hairline)',
+                          color:
+                            playingKey === `detail-g-${grammarItem.id}`
+                              ? '#fff'
+                              : 'var(--text-primary)',
+                        }}
+                      >
+                        <SpeakerHigh size={16} weight="bold" />
+                      </button>
+                    </div>
+                    {grammarItem.meaning && (
+                      <p
+                        className="mt-1.5 text-base font-medium"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        {grammarItem.meaning}
+                      </p>
+                    )}
+                    {grammarItem.tags.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {grammarItem.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-hairline)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {grammarItem.structure && (
+                    <div
+                      className="rounded-xl border p-3.5"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-hairline)',
+                      }}
+                    >
+                      <div
+                        className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Cấu trúc kết hợp
+                      </div>
+                      <p className="font-jp whitespace-pre-line text-sm leading-relaxed">
+                        {grammarItem.structure}
+                      </p>
+                    </div>
+                  )}
+
+                  {grammarItem.usage && (
+                    <div>
+                      <div
+                        className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Cách dùng & Ý nghĩa
+                      </div>
+                      <p
+                        className="whitespace-pre-line text-sm leading-relaxed"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {grammarItem.usage}
+                      </p>
+                    </div>
+                  )}
+
+                  {grammarItem.note && (
+                    <div
+                      className="rounded-xl border p-3.5"
+                      style={{
+                        borderColor: 'var(--border-strong)',
+                        backgroundColor: 'var(--bg-elevated)',
+                      }}
+                    >
+                      <div
+                        className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        Lưu ý quan trọng
+                      </div>
+                      <p
+                        className="whitespace-pre-line text-sm leading-relaxed"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {grammarItem.note}
+                      </p>
+                    </div>
+                  )}
+
+                  {grammarItem.examples.length > 0 && (
+                    <div>
+                      <div
+                        className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Ví dụ minh họa
+                      </div>
+                      <div className="space-y-2">
+                        {grammarItem.examples.map((ex, i) => (
+                          <div
+                            key={i}
+                            className="flex items-start justify-between gap-2 rounded-xl border p-3"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-hairline)',
+                            }}
+                          >
+                            <div className="space-y-1">
+                              <p className="font-jp text-sm font-medium leading-snug">
+                                {ex.jp}
+                              </p>
+                              <p
+                                className="text-xs leading-relaxed"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                {ex.vi}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Đọc ví dụ"
+                              onClick={() =>
+                                onPlayAudio(`g-ex-${grammarItem.id}-${i}`, null, ex.jp)
+                              }
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-95"
+                              style={{
+                                backgroundColor:
+                                  playingKey === `g-ex-${grammarItem.id}-${i}`
+                                    ? 'var(--accent)'
+                                    : 'var(--bg-card)',
+                                borderColor: 'var(--border-hairline)',
+                                color:
+                                  playingKey === `g-ex-${grammarItem.id}-${i}`
+                                    ? '#fff'
+                                    : 'var(--text-secondary)',
+                              }}
+                            >
+                              <SpeakerHigh size={13} weight="bold" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <a
+                    href={grammarItem.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    <span>Xem bài gốc trên Tiếng Nhật Đơn Giản</span>
+                    <ArrowSquareOut size={14} weight="bold" />
+                  </a>
+                </>
+              )}
+
+              {track === 'vocab' && vocabItem && (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      {vocabItem.reading && vocabItem.reading !== vocabItem.word && (
+                        <p
+                          className="font-jp text-sm font-medium"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          {vocabItem.reading}
+                        </p>
+                      )}
+                      <h2 className="font-jp mt-0.5 text-3xl font-bold tracking-tight">
+                        {vocabItem.word}
+                      </h2>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {vocabItem.pos && (
+                          <span
+                            className="rounded-md border px-2 py-0.5 text-xs font-medium"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-hairline)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            {vocabItem.pos}
+                          </span>
+                        )}
+                        {vocabItem.hanviet && (
+                          <span
+                            className="rounded-md px-2 py-0.5 font-mono text-xs font-semibold"
+                            style={{
+                              backgroundColor: 'var(--accent-soft)',
+                              color: 'var(--accent)',
+                            }}
+                          >
+                            {vocabItem.hanviet}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPlayAudio(
+                          `detail-v-${vocabItem.id}`,
+                          vocabItem.audio,
+                          vocabItem.reading || vocabItem.word
+                        )
+                      }
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-95"
+                      style={{
+                        backgroundColor:
+                          playingKey === `detail-v-${vocabItem.id}`
+                            ? 'var(--accent)'
+                            : 'var(--bg-elevated)',
+                        borderColor: 'var(--border-hairline)',
+                        color:
+                          playingKey === `detail-v-${vocabItem.id}`
+                            ? '#fff'
+                            : 'var(--text-primary)',
+                      }}
+                    >
+                      <SpeakerHigh size={18} weight="bold" />
+                    </button>
+                  </div>
+
+                  <div
+                    className="rounded-xl border p-4"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-hairline)',
+                    }}
+                  >
+                    <div
+                      className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Nghĩa tiếng Việt
+                    </div>
+                    <p className="text-base font-semibold leading-relaxed">
+                      {vocabItem.meaning}
+                    </p>
+                  </div>
+
+                  {vocabItem.examples.length > 0 && (
+                    <div>
+                      <div
+                        className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Câu ví dụ (Dũng Mori)
+                      </div>
+                      <div className="space-y-2">
+                        {vocabItem.examples.map((ex, i) => (
+                          <div
+                            key={i}
+                            className="flex items-start justify-between gap-2 rounded-xl border p-3"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-hairline)',
+                            }}
+                          >
+                            <div className="space-y-1">
+                              <p className="font-jp text-sm font-medium leading-snug">
+                                {ex.jp}
+                              </p>
+                              {ex.reading && ex.reading !== ex.jp && (
+                                <p
+                                  className="font-jp text-xs"
+                                  style={{ color: 'var(--text-muted)' }}
+                                >
+                                  {ex.reading}
+                                </p>
+                              )}
+                              {ex.vi && (
+                                <p
+                                  className="text-xs leading-relaxed"
+                                  style={{ color: 'var(--text-secondary)' }}
+                                >
+                                  {ex.vi}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Nghe ví dụ"
+                              onClick={() =>
+                                onPlayAudio(
+                                  `v-ex-${vocabItem.id}-${i}`,
+                                  ex.audio,
+                                  ex.reading || ex.jp
+                                )
+                              }
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-95"
+                              style={{
+                                backgroundColor:
+                                  playingKey === `v-ex-${vocabItem.id}-${i}`
+                                    ? 'var(--accent)'
+                                    : 'var(--bg-card)',
+                                borderColor: 'var(--border-hairline)',
+                                color:
+                                  playingKey === `v-ex-${vocabItem.id}-${i}`
+                                    ? '#fff'
+                                    : 'var(--text-primary)',
+                              }}
+                            >
+                              <SpeakerHigh size={14} weight="bold" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {track === 'kanji' && kanjiItem && (
+                <>
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="font-jp flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border text-6xl font-bold"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-strong)',
+                      }}
+                    >
+                      {kanjiItem.kanji}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wider"
+                          style={{
+                            backgroundColor: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          Âm Hán: {kanjiItem.hanviet}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPlayAudio(
+                              `detail-k-${kanjiItem.id}`,
+                              null,
+                              kanjiItem.kun.split(';')[0]?.replace(/\./g, '') ||
+                                kanjiItem.on.split(';')[0] ||
+                                kanjiItem.kanji
+                            )
+                          }
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border transition-transform active:scale-95"
+                          style={{
+                            backgroundColor:
+                              playingKey === `detail-k-${kanjiItem.id}`
+                                ? 'var(--accent)'
+                                : 'var(--bg-elevated)',
+                            borderColor: 'var(--border-hairline)',
+                            color:
+                              playingKey === `detail-k-${kanjiItem.id}`
+                                ? '#fff'
+                                : 'var(--text-primary)',
+                          }}
+                        >
+                          <SpeakerHigh size={14} weight="bold" />
+                        </button>
+                      </div>
+                      <p className="text-lg font-semibold leading-snug">
+                        {kanjiItem.meaning}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div
+                      className="rounded-xl border p-3.5"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-hairline)',
+                      }}
+                    >
+                      <div
+                        className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Âm Onyomi
+                      </div>
+                      <p className="font-jp text-sm font-medium leading-relaxed">
+                        {kanjiItem.on || '—'}
+                      </p>
+                    </div>
+
+                    <div
+                      className="rounded-xl border p-3.5"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-hairline)',
+                      }}
+                    >
+                      <div
+                        className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Âm Kunyomi
+                      </div>
+                      <p className="font-jp text-sm font-medium leading-relaxed">
+                        {kanjiItem.kun || '—'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {relatedVocab.length > 0 && (
+                    <div>
+                      <div
+                        className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Từ vựng liên quan chứa「{kanjiItem.kanji}」
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {relatedVocab.map((rv) => (
+                          <div
+                            key={rv.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                            style={{
+                              backgroundColor: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-hairline)',
+                            }}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="font-jp text-sm font-bold">
+                                  {rv.word}
+                                </span>
+                                {rv.reading && rv.reading !== rv.word && (
+                                  <span
+                                    className="font-jp truncate text-xs"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    {rv.reading}
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                className="truncate text-xs"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                {rv.meaning}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Phát âm từ liên quan"
+                              onClick={() =>
+                                onPlayAudio(
+                                  `rk-${rv.id}`,
+                                  rv.audio,
+                                  rv.reading || rv.word
+                                )
+                              }
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border"
+                              style={{
+                                backgroundColor:
+                                  playingKey === `rk-${rv.id}`
+                                    ? 'var(--accent)'
+                                    : 'var(--bg-card)',
+                                borderColor: 'var(--border-hairline)',
+                                color:
+                                  playingKey === `rk-${rv.id}`
+                                    ? '#fff'
+                                    : 'var(--text-secondary)',
+                              }}
+                            >
+                              <SpeakerHigh size={12} weight="bold" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Footer Actions */}
+            <div
+              className="safe-bottom flex items-center justify-between gap-3 border-t px-5 pt-3"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              <button
+                type="button"
+                onClick={() => onPrev(track)}
+                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-transform active:scale-95"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <ArrowLeft size={14} weight="bold" />
+                <span>Thẻ trước</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNext(track)}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-semibold text-white transition-transform active:scale-95"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                <Check size={15} weight="bold" />
+                <span>Đã học · Đổi thanh mới</span>
+                <ArrowRight size={14} weight="bold" />
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

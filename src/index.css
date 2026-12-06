@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-jp: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+  --color-hanko: #E03E2D;
+}
+
+:root {
+  --bg-page: #0B0D10;
+  --bg-card: #13161B;
+  --bg-elevated: #191D24;
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F3F5F8;
+  --text-secondary: #98A2B3;
+  --text-muted: #667085;
+  --accent: #E03E2D;
+  --accent-soft: rgba(224, 62, 45, 0.14);
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+html.light {
+  --bg-page: #F5F6F8;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #EDF0F5;
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text-primary: #101828;
+  --text-secondary: #475467;
+  --text-muted: #667085;
+  --accent: #D63324;
+  --accent-soft: rgba(214, 51, 36, 0.1);
+  --shadow-card: 0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overscroll-behavior-y: contain;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-jp {
+  font-family: var(--font-jp);
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 14px);
+}
+
+/* Custom thin scrollbar for detail sheet & browse modal */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
