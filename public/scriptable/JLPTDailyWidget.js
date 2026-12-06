@@ -5,11 +5,6 @@
 /**
  * Nikka — JLPT N5-N3 Daily 3-Bar Home Screen Widget for iOS (Scriptable)
  * Script name in Scriptable MUST be: JLPTDailyWidget
- *
- * 3 independent bars on your iPhone Home Screen:
- *   1) Ngữ pháp (N5-N3)   [Tap bar -> open detail | Tap "Tiếp ›" -> advance Grammar only]
- *   2) Từ vựng  (N5-N3)   [Tap bar -> open detail | Tap "Tiếp ›" -> advance Vocab only]
- *   3) Kanji    (N5-N3)   [Tap bar -> open detail | Tap "Tiếp ›" -> advance Kanji only]
  */
 
 const SCRIPT_NAME = "JLPTDailyWidget";
@@ -19,6 +14,7 @@ const DATA_URL = "https://lustery84.github.io/nikka-jlpt-widget/data/widget-pack
 const FOLDER_NAME = "nikka-jlpt";
 const DATA_FILE = "widget-pack.json";
 const STATE_FILE = "state.json";
+const VIEW_FILE = "current-view.json";
 
 function monoFont(size, bold) {
   if (bold) {
@@ -66,11 +62,8 @@ function getLocalToday() {
 }
 
 function getFileManager() {
-  try {
-    return FileManager.iCloud();
-  } catch (e) {
-    return FileManager.local();
-  }
+  // Always use local storage so iOS WidgetKit extension reads instantaneously without iCloud timeouts
+  return FileManager.local();
 }
 
 function defaultState() {
@@ -88,22 +81,18 @@ function defaultState() {
   };
 }
 
-async function readJsonFile(fm, path) {
+function readJsonLocal(fm, path) {
   if (!fm.fileExists(path)) return null;
   try {
-    if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
-      await fm.downloadFileFromiCloud(path);
-    }
-    const raw = fm.readString(path);
-    return JSON.parse(raw);
+    return JSON.parse(fm.readString(path));
   } catch (e) {
     return null;
   }
 }
 
-async function loadState(fm, dir) {
+function loadState(fm, dir) {
   const statePath = fm.joinPath(dir, STATE_FILE);
-  const saved = await readJsonFile(fm, statePath);
+  const saved = readJsonLocal(fm, statePath);
   const today = getLocalToday();
   const base = defaultState();
   if (!saved) return base;
@@ -122,14 +111,13 @@ async function loadState(fm, dir) {
 }
 
 function saveState(fm, dir, state) {
-  const statePath = fm.joinPath(dir, STATE_FILE);
-  fm.writeString(statePath, JSON.stringify(state));
+  fm.writeString(fm.joinPath(dir, STATE_FILE), JSON.stringify(state));
 }
 
 async function ensurePack(fm, dir, forceDownload) {
   const dataPath = fm.joinPath(dir, DATA_FILE);
   if (!forceDownload) {
-    const localPack = await readJsonFile(fm, dataPath);
+    const localPack = readJsonLocal(fm, dataPath);
     if (localPack && localPack.g && localPack.v && localPack.k) {
       return localPack;
     }
@@ -166,6 +154,50 @@ function pickItem(pool, mode, idx, seed) {
     pos: safeIdx + 1,
     total: pool.length,
   };
+}
+
+function computeViewSnapshot(pack, state) {
+  if (!pack) return null;
+  const gPick = pickItem(filterPool(pack.g, state.lvl), state.mode, state.g, state.gs);
+  const vPick = pickItem(filterPool(pack.v, state.lvl), state.mode, state.v, state.vs);
+  const kPick = pickItem(filterPool(pack.k, state.lvl), state.mode, state.k, state.ks);
+
+  const g = gPick ? gPick.item : null;
+  const v = vPick ? vPick.item : null;
+  const k = kPick ? kPick.item : null;
+
+  return {
+    state,
+    g: g
+      ? { level: g[1], pos: gPick.pos, total: gPick.total, primary: g[2], secondary: g[3] }
+      : null,
+    v: v
+      ? {
+          level: v[1],
+          pos: vPick.pos,
+          total: vPick.total,
+          primary: v[3] && v[3] !== v[2] ? `${v[2]}  (${v[3]})` : v[2],
+          secondary: v[4],
+        }
+      : null,
+    k: k
+      ? {
+          level: k[1],
+          pos: kPick.pos,
+          total: kPick.total,
+          primary: `${k[2]}  ${k[3]}`,
+          secondary: (() => {
+            const r = [k[4], k[5]].filter(Boolean).join(" · ");
+            return `${k[6]}${r ? ` (${r})` : ""}`;
+          })(),
+        }
+      : null,
+  };
+}
+
+function saveViewSnapshot(fm, dir, view) {
+  if (!view) return;
+  fm.writeString(fm.joinPath(dir, VIEW_FILE), JSON.stringify(view));
 }
 
 function buildAppOpenUrl(openTrack, state) {
@@ -211,15 +243,15 @@ function addBar(parent, opts) {
   row.cornerRadius = 12;
   row.setPadding(compact ? 6 : 9, 10, compact ? 6 : 9, 8);
 
-  // Left Hanko vermilion accent bar
+  // Left Hanko vermilion accent bar (integer dimensions for WidgetKit)
   const tick = row.addStack();
-  tick.size = new Size(3.5, compact ? 28 : 38);
+  tick.size = new Size(4, compact ? 28 : 38);
   tick.backgroundColor = new Color("#E03E2D");
   tick.cornerRadius = 2;
 
   row.addSpacer(8);
 
-  // Middle tappable content -> opens detail in Web App (or quick detail alert)
+  // Middle tappable content -> opens detail in Web App
   const content = row.addStack();
   content.layoutVertically();
   content.url = buildAppOpenUrl(track, state);
@@ -275,56 +307,50 @@ function addBar(parent, opts) {
   btnTxt.textColor = Color.white();
 }
 
-function buildWidget(pack, state, familyOverride) {
+function buildWidgetFromView(view, familyOverride) {
   const widget = new ListWidget();
   widget.backgroundColor = new Color("#0B0D10");
-  const family = familyOverride || config.widgetFamily;
+  const family = familyOverride || config.widgetFamily || "large";
   const isMedium = family === "medium";
   const isSmall = family === "small";
   widget.setPadding(isMedium ? 10 : 12, 12, isMedium ? 10 : 12, 12);
 
-  if (!pack) {
-    const t = widget.addText("Chưa có dữ liệu N5–N3");
+  if (!view || (!view.g && !view.v && !view.k)) {
+    const t = widget.addText("Nikka: Chưa tải dữ liệu");
     t.font = Font.boldSystemFont(14);
     t.textColor = Color.white();
     widget.addSpacer(4);
     const sub = widget.addText(
-      "Mở Scriptable → chạy script JLPTDailyWidget 1 lần để tải dữ liệu, hoặc chép widget-pack.json vào iCloud/Scriptable/nikka-jlpt/"
+      "Mở app Scriptable → bấm chạy JLPTDailyWidget (nút ▶) 1 lần để tải dữ liệu N5–N3."
     );
     sub.font = Font.systemFont(11);
     sub.textColor = new Color("#98A2B3");
     return widget;
   }
 
-  const gPool = filterPool(pack.g, state.lvl);
-  const vPool = filterPool(pack.v, state.lvl);
-  const kPool = filterPool(pack.k, state.lvl);
-
-  const gPick = pickItem(gPool, state.mode, state.g, state.gs);
-  const vPick = pickItem(vPool, state.mode, state.v, state.vs);
-  const kPick = pickItem(kPool, state.mode, state.k, state.ks);
+  const state = view.state || defaultState();
 
   if (isSmall) {
     const h = widget.addText(`日課 · ${state.lvl === "ALL" ? "N5-N3" : state.lvl}`);
     h.font = Font.boldSystemFont(11);
     h.textColor = new Color("#E03E2D");
     widget.addSpacer(6);
-    if (gPick) {
-      const t1 = widget.addText(`NP: ${gPick.item[2]}`);
+    if (view.g) {
+      const t1 = widget.addText(`NP: ${view.g.primary}`);
       t1.font = Font.semiboldSystemFont(12);
       t1.textColor = Color.white();
       t1.lineLimit = 1;
     }
     widget.addSpacer(4);
-    if (vPick) {
-      const t2 = widget.addText(`TV: ${vPick.item[2]} (${vPick.item[3]})`);
+    if (view.v) {
+      const t2 = widget.addText(`TV: ${view.v.primary}`);
       t2.font = Font.semiboldSystemFont(12);
       t2.textColor = Color.white();
       t2.lineLimit = 1;
     }
     widget.addSpacer(4);
-    if (kPick) {
-      const t3 = widget.addText(`KJ: ${kPick.item[2]} · ${kPick.item[3]}`);
+    if (view.k) {
+      const t3 = widget.addText(`KJ: ${view.k.primary}`);
       t3.font = Font.semiboldSystemFont(12);
       t3.textColor = Color.white();
       t3.lineLimit = 1;
@@ -332,7 +358,6 @@ function buildWidget(pack, state, familyOverride) {
     return widget;
   }
 
-  // Header row (shown on Large; kept ultra-slim on Medium)
   if (!isMedium) {
     const hdr = widget.addStack();
     hdr.layoutHorizontally();
@@ -359,17 +384,11 @@ function buildWidget(pack, state, familyOverride) {
     widget.addSpacer(8);
   }
 
-  // Bar 1: Grammar  [id, level, pattern, meaning]
-  if (gPick) {
-    const g = gPick.item;
+  if (view.g) {
     addBar(widget, {
       track: "grammar",
       label: "Ngữ pháp",
-      level: g[1],
-      pos: gPick.pos,
-      total: gPick.total,
-      primary: g[2],
-      secondary: g[3],
+      ...view.g,
       compact: isMedium,
       state,
     });
@@ -377,18 +396,11 @@ function buildWidget(pack, state, familyOverride) {
 
   widget.addSpacer(isMedium ? 5 : 8);
 
-  // Bar 2: Vocab  [id, level, word, reading, meaning, pos]
-  if (vPick) {
-    const v = vPick.item;
-    const primary = v[3] && v[3] !== v[2] ? `${v[2]}  (${v[3]})` : v[2];
+  if (view.v) {
     addBar(widget, {
       track: "vocab",
       label: "Từ vựng",
-      level: v[1],
-      pos: vPick.pos,
-      total: vPick.total,
-      primary,
-      secondary: v[4],
+      ...view.v,
       compact: isMedium,
       state,
     });
@@ -396,18 +408,11 @@ function buildWidget(pack, state, familyOverride) {
 
   widget.addSpacer(isMedium ? 5 : 8);
 
-  // Bar 3: Kanji  [id, level, kanji, hanviet, on, kun, meaning]
-  if (kPick) {
-    const k = kPick.item;
-    const readings = [k[4], k[5]].filter(Boolean).join(" · ");
+  if (view.k) {
     addBar(widget, {
       track: "kanji",
       label: "Kanji",
-      level: k[1],
-      pos: kPick.pos,
-      total: kPick.total,
-      primary: `${k[2]}  ${k[3]}`,
-      secondary: `${k[6]}${readings ? ` (${readings})` : ""}`,
+      ...view.k,
       compact: isMedium,
       state,
     });
@@ -416,163 +421,169 @@ function buildWidget(pack, state, familyOverride) {
   return widget;
 }
 
+function buildErrorWidget(err) {
+  const w = new ListWidget();
+  w.backgroundColor = new Color("#0B0D10");
+  w.setPadding(12, 12, 12, 12);
+  const t = w.addText("Lỗi Widget Nikka");
+  t.font = Font.boldSystemFont(13);
+  t.textColor = new Color("#E03E2D");
+  w.addSpacer(4);
+  const m = w.addText(String(err && err.message ? err.message : err));
+  m.font = Font.systemFont(11);
+  m.textColor = Color.white();
+  return w;
+}
+
 async function run() {
-  const fm = getFileManager();
-  const dir = fm.joinPath(fm.documentsDirectory(), FOLDER_NAME);
-  if (!fm.fileExists(dir)) {
-    fm.createDirectory(dir, true);
-  }
-
-  const state = await loadState(fm, dir);
-  const pack = await ensurePack(fm, dir, false);
-  const qp = args.queryParameters || {};
-
-  // Handle URL sync from Web App
-  if (qp.sync === "1") {
-    if (["ALL", "N5", "N4", "N3"].includes(qp.lvl)) state.lvl = qp.lvl;
-    if (["seq", "shuffle"].includes(qp.mode)) state.mode = qp.mode;
-    if (qp.g !== undefined) state.g = Math.max(0, Number(qp.g) || 0);
-    if (qp.v !== undefined) state.v = Math.max(0, Number(qp.v) || 0);
-    if (qp.k !== undefined) state.k = Math.max(0, Number(qp.k) || 0);
-    if (qp.gs !== undefined) state.gs = Number(qp.gs) || state.gs;
-    if (qp.vs !== undefined) state.vs = Number(qp.vs) || state.vs;
-    if (qp.ks !== undefined) state.ks = Number(qp.ks) || state.ks;
-    if (qp.today !== undefined) state.todayCount = Number(qp.today) || state.todayCount;
-    saveState(fm, dir, state);
-
-    const w = buildWidget(pack, state);
-    Script.setWidget(w);
-    if (!config.runsInWidget) {
-      const a = new Alert();
-      a.title = "Đã đồng bộ Widget Nikka";
-      a.message = "Cả 3 thanh trên màn hình chính đã cập nhật đúng vị trí từ Web App.";
-      a.addAction("Xem trước Widget");
-      a.addCancelAction("Xong");
-      const res = await a.presentAlert();
-      if (res === 0) await w.presentLarge();
+  try {
+    const fm = getFileManager();
+    const dir = fm.joinPath(fm.documentsDirectory(), FOLDER_NAME);
+    if (!fm.fileExists(dir)) {
+      fm.createDirectory(dir, true);
     }
-    Script.complete();
-    return;
-  }
 
-  // Handle independent per-bar advance from Home Screen widget tap
-  if (qp.next && ["grammar", "vocab", "kanji"].includes(qp.next) && pack) {
-    if (qp.next === "grammar") {
-      const len = filterPool(pack.g, state.lvl).length || 1;
-      state.g = (state.g + 1) % len;
-    } else if (qp.next === "vocab") {
-      const len = filterPool(pack.v, state.lvl).length || 1;
-      state.v = (state.v + 1) % len;
-    } else if (qp.next === "kanji") {
-      const len = filterPool(pack.k, state.lvl).length || 1;
-      state.k = (state.k + 1) % len;
-    }
-    state.todayCount += 1;
-    saveState(fm, dir, state);
+    const qp = args.queryParameters || {};
 
-    const w = buildWidget(pack, state);
-    Script.setWidget(w);
-    try {
-      if (typeof App !== "undefined" && App.close) App.close();
-    } catch (e) {}
-    Script.complete();
-    return;
-  }
-
-  // Fallback detail popup if APP_URL isn't hosted yet
-  if (qp.detail && pack && !config.runsInWidget) {
-    const a = new Alert();
-    if (qp.detail === "grammar") {
-      const pick = pickItem(filterPool(pack.g, state.lvl), state.mode, state.g, state.gs);
-      if (pick) {
-        a.title = `Ngữ pháp (${pick.item[1]})`;
-        a.message = `${pick.item[2]}\n\n${pick.item[3]}`;
-      }
-    } else if (qp.detail === "vocab") {
-      const pick = pickItem(filterPool(pack.v, state.lvl), state.mode, state.v, state.vs);
-      if (pick) {
-        a.title = `Từ vựng (${pick.item[1]})`;
-        a.message = `${pick.item[2]} (${pick.item[3]})\n${pick.item[5]}\n\n${pick.item[4]}`;
-      }
-    } else if (qp.detail === "kanji") {
-      const pick = pickItem(filterPool(pack.k, state.lvl), state.mode, state.k, state.ks);
-      if (pick) {
-        a.title = `Kanji ${pick.item[2]} · ${pick.item[3]}`;
-        a.message = `Nghĩa: ${pick.item[6]}\nOn: ${pick.item[4] || "—"}\nKun: ${pick.item[5] || "—"}`;
+    // FAST PATH for Home Screen Widget background refresh:
+    // Read tiny ~500-byte snapshot so iOS WidgetKit renders instantaneously (<1MB RAM)
+    if (config.runsInWidget && !qp.next && qp.sync !== "1") {
+      const cachedView = readJsonLocal(fm, fm.joinPath(dir, VIEW_FILE));
+      if (cachedView) {
+        const w = buildWidgetFromView(cachedView);
+        Script.setWidget(w);
+        Script.complete();
+        return;
       }
     }
-    a.addAction("Đổi thanh mới");
-    a.addCancelAction("Đóng");
-    const choice = await a.presentAlert();
-    if (choice === 0) {
-      if (qp.detail === "grammar") state.g += 1;
-      if (qp.detail === "vocab") state.v += 1;
-      if (qp.detail === "kanji") state.k += 1;
+
+    const state = loadState(fm, dir);
+    const pack = await ensurePack(fm, dir, false);
+
+    // Handle URL sync from Web App
+    if (qp.sync === "1") {
+      if (["ALL", "N5", "N4", "N3"].includes(qp.lvl)) state.lvl = qp.lvl;
+      if (["seq", "shuffle"].includes(qp.mode)) state.mode = qp.mode;
+      if (qp.g !== undefined) state.g = Math.max(0, Number(qp.g) || 0);
+      if (qp.v !== undefined) state.v = Math.max(0, Number(qp.v) || 0);
+      if (qp.k !== undefined) state.k = Math.max(0, Number(qp.k) || 0);
+      if (qp.gs !== undefined) state.gs = Number(qp.gs) || state.gs;
+      if (qp.vs !== undefined) state.vs = Number(qp.vs) || state.vs;
+      if (qp.ks !== undefined) state.ks = Number(qp.ks) || state.ks;
+      if (qp.today !== undefined) state.todayCount = Number(qp.today) || state.todayCount;
+      saveState(fm, dir, state);
+
+      const view = computeViewSnapshot(pack, state);
+      saveViewSnapshot(fm, dir, view);
+      const w = buildWidgetFromView(view);
+      Script.setWidget(w);
+      if (!config.runsInWidget) {
+        const a = new Alert();
+        a.title = "Đã đồng bộ Widget Nikka";
+        a.message = "Cả 3 thanh trên màn hình chính đã cập nhật đúng vị trí từ Web App.";
+        a.addAction("Xem trước Widget");
+        a.addCancelAction("Xong");
+        const res = await a.presentAlert();
+        if (res === 0) await w.presentLarge();
+      }
+      Script.complete();
+      return;
+    }
+
+    // Handle independent per-bar advance from Home Screen widget tap
+    if (qp.next && ["grammar", "vocab", "kanji"].includes(qp.next) && pack) {
+      if (qp.next === "grammar") {
+        const len = filterPool(pack.g, state.lvl).length || 1;
+        state.g = (state.g + 1) % len;
+      } else if (qp.next === "vocab") {
+        const len = filterPool(pack.v, state.lvl).length || 1;
+        state.v = (state.v + 1) % len;
+      } else if (qp.next === "kanji") {
+        const len = filterPool(pack.k, state.lvl).length || 1;
+        state.k = (state.k + 1) % len;
+      }
       state.todayCount += 1;
       saveState(fm, dir, state);
-      Script.setWidget(buildWidget(pack, state));
+
+      const view = computeViewSnapshot(pack, state);
+      saveViewSnapshot(fm, dir, view);
+      const w = buildWidgetFromView(view);
+      Script.setWidget(w);
+      try {
+        if (typeof App !== "undefined" && App.close) App.close();
+      } catch (e) {}
+      Script.complete();
+      return;
     }
-    Script.complete();
-    return;
-  }
 
-  const widget = buildWidget(pack, state);
-  Script.setWidget(widget);
+    let view = computeViewSnapshot(pack, state);
+    saveViewSnapshot(fm, dir, view);
+    const widget = buildWidgetFromView(view);
+    Script.setWidget(widget);
 
-  // Interactive control menu when user opens Scriptable directly
-  if (!config.runsInWidget) {
-    const menu = new Alert();
-    menu.title = "Nikka JLPT Widget";
-    menu.message = pack
-      ? `Dữ liệu: ${pack.g.length} ngữ pháp · ${pack.v.length} từ vựng · ${pack.k.length} Kanji\nChế độ: ${state.lvl} · ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"}`
-      : "Chưa có dữ liệu widget-pack.json";
+    // Interactive control menu when user opens Scriptable directly
+    if (!config.runsInWidget) {
+      const menu = new Alert();
+      menu.title = "Nikka JLPT Widget";
+      menu.message = pack
+        ? `Dữ liệu đã sẵn sàng: ${pack.g.length} ngữ pháp · ${pack.v.length} từ vựng · ${pack.k.length} Kanji\nChế độ: ${state.lvl} · ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"}`
+        : "Chưa tải được dữ liệu widget-pack.json. Hãy kiểm tra mạng và bấm 'Tải lại dữ liệu'.";
 
-    menu.addAction("Xem trước Widget Lớn (khuyên dùng)");
-    menu.addAction("Xem trước Widget Vừa");
-    menu.addAction(`Đổi cấp độ (hiện: ${state.lvl})`);
-    menu.addAction(`Đổi thứ tự (hiện: ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"})`);
-    menu.addAction("Tải lại dữ liệu từ Web App");
-    menu.addCancelAction("Đóng");
+      menu.addAction("Xem trước Widget Lớn (khuyên dùng)");
+      menu.addAction("Xem trước Widget Vừa");
+      menu.addAction(`Đổi cấp độ (hiện: ${state.lvl})`);
+      menu.addAction(`Đổi thứ tự (hiện: ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"})`);
+      menu.addAction("Tải lại dữ liệu từ Web App");
+      menu.addCancelAction("Đóng");
 
-    const idx = await menu.presentSheet();
-    if (idx === 0) {
-      await widget.presentLarge();
-    } else if (idx === 1) {
-      const med = buildWidget(pack, state, "medium");
-      await med.presentMedium();
-    } else if (idx === 2) {
-      const lvls = ["ALL", "N5", "N4", "N3"];
-      state.lvl = lvls[(lvls.indexOf(state.lvl) + 1) % lvls.length];
-      state.g = 0;
-      state.v = 0;
-      state.k = 0;
-      saveState(fm, dir, state);
-      const refreshed = buildWidget(pack, state);
-      Script.setWidget(refreshed);
-      await refreshed.presentLarge();
-    } else if (idx === 3) {
-      state.mode = state.mode === "seq" ? "shuffle" : "seq";
-      if (state.mode === "shuffle") {
-        state.gs = Math.floor(Math.random() * 900000) + 100000;
-        state.vs = Math.floor(Math.random() * 900000) + 100000;
-        state.ks = Math.floor(Math.random() * 900000) + 100000;
+      const idx = await menu.presentSheet();
+      if (idx === 0) {
+        await widget.presentLarge();
+      } else if (idx === 1) {
+        await buildWidgetFromView(view, "medium").presentMedium();
+      } else if (idx === 2) {
+        const lvls = ["ALL", "N5", "N4", "N3"];
+        state.lvl = lvls[(lvls.indexOf(state.lvl) + 1) % lvls.length];
+        state.g = 0;
+        state.v = 0;
+        state.k = 0;
+        saveState(fm, dir, state);
+        view = computeViewSnapshot(pack, state);
+        saveViewSnapshot(fm, dir, view);
+        const refreshed = buildWidgetFromView(view);
+        Script.setWidget(refreshed);
+        await refreshed.presentLarge();
+      } else if (idx === 3) {
+        state.mode = state.mode === "seq" ? "shuffle" : "seq";
+        if (state.mode === "shuffle") {
+          state.gs = Math.floor(Math.random() * 900000) + 100000;
+          state.vs = Math.floor(Math.random() * 900000) + 100000;
+          state.ks = Math.floor(Math.random() * 900000) + 100000;
+        }
+        state.g = 0;
+        state.v = 0;
+        state.k = 0;
+        saveState(fm, dir, state);
+        view = computeViewSnapshot(pack, state);
+        saveViewSnapshot(fm, dir, view);
+        const refreshed = buildWidgetFromView(view);
+        Script.setWidget(refreshed);
+        await refreshed.presentLarge();
+      } else if (idx === 4) {
+        const updated = await ensurePack(fm, dir, true);
+        view = computeViewSnapshot(updated, state);
+        saveViewSnapshot(fm, dir, view);
+        const refreshed = buildWidgetFromView(view);
+        Script.setWidget(refreshed);
+        await refreshed.presentLarge();
       }
-      state.g = 0;
-      state.v = 0;
-      state.k = 0;
-      saveState(fm, dir, state);
-      const refreshed = buildWidget(pack, state);
-      Script.setWidget(refreshed);
-      await refreshed.presentLarge();
-    } else if (idx === 4) {
-      const updated = await ensurePack(fm, dir, true);
-      const refreshed = buildWidget(updated, state);
-      Script.setWidget(refreshed);
-      await refreshed.presentLarge();
     }
-  }
 
-  Script.complete();
+    Script.complete();
+  } catch (err) {
+    Script.setWidget(buildErrorWidget(err));
+    Script.complete();
+  }
 }
 
 await run();
