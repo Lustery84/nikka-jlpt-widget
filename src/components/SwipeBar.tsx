@@ -11,11 +11,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  FolderSimple,
   Plus,
   Sparkle,
   SpeakerHigh,
 } from '@phosphor-icons/react';
-import type { TrackKey, TrackLevelFilter } from '../types';
+import type { CardFolder, TrackKey, TrackLevelFilter } from '../types';
 
 interface SwipeBarProps {
   track: TrackKey;
@@ -25,6 +26,8 @@ interface SwipeBarProps {
   isCustomItem?: boolean;
   levelFilter: TrackLevelFilter;
   customCount: number;
+  folders: CardFolder[];
+  savedFolderCount: number;
   position: number;
   total: number;
   learnedCount: number;
@@ -34,6 +37,7 @@ interface SwipeBarProps {
   onPrev: () => void;
   onOpenDetail: () => void;
   onOpenAdd: () => void;
+  onAddToFolder: () => void;
   onSpeak?: () => void;
   isSpeaking?: boolean;
   isEmpty?: boolean;
@@ -51,16 +55,19 @@ const BAR_LEVELS: { key: TrackLevelFilter; label: string }[] = [
   { key: 'CUSTOM', label: 'Của tôi' },
 ];
 
-interface SwipeBarCardProps extends Omit<SwipeBarProps, 'track'> {
+interface SwipeBarCardProps extends SwipeBarProps {
   cueX: MotionValue<number>;
 }
 
 function SwipeBarCard({
+  track,
   label,
   itemLevel,
   isCustomItem,
   levelFilter,
   customCount,
+  folders,
+  savedFolderCount,
   position,
   total,
   learnedCount,
@@ -70,6 +77,7 @@ function SwipeBarCard({
   onPrev,
   onOpenDetail,
   onOpenAdd,
+  onAddToFolder,
   onSpeak,
   isSpeaking,
   isEmpty,
@@ -81,6 +89,8 @@ function SwipeBarCard({
   const cardRotate = useTransform(x, [-160, 0, 160], [-1.5, 0, 1.5]);
   const progressPct =
     total > 0 ? Math.min(100, Math.round((learnedCount / total) * 100)) : 0;
+
+  const isFolderFilter = levelFilter.startsWith('folder:');
 
   const handleDragStart = () => {
     draggingRef.current = true;
@@ -139,14 +149,13 @@ function SwipeBarCard({
       onDragEnd={handleDragEnd}
       className="relative z-10 cursor-grab touch-pan-y rounded-[22px] active:cursor-grabbing"
     >
-      {/* Cute rounded sakura side pill stripe */}
       <span
         className="absolute inset-y-3.5 left-0 w-1 rounded-r-full"
         style={{ backgroundColor: 'var(--accent)' }}
       />
 
       <div className="flex flex-col px-4 pt-2.5 pb-2.5 pl-5">
-        {/* Top Row: Track Name + Level/Custom Badges + Counter + Speak */}
+        {/* Top Row: Track Name + Level/Custom Badges + Counter + (+) Folder + Speak */}
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span
@@ -192,18 +201,50 @@ function SwipeBarCard({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div
+            className="flex items-center gap-1.5"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             <span
               className="font-mono text-[11px] font-semibold tabular-nums"
               style={{ color: 'var(--text-muted)' }}
             >
               {position}/{total}
             </span>
+
+            {!isEmpty && (
+              <button
+                type="button"
+                aria-label="Lưu vào thư mục"
+                title="Lưu thẻ vào thư mục"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddToFolder();
+                }}
+                className="inline-flex h-7 items-center justify-center gap-0.5 rounded-full border px-2 text-[11px] font-extrabold transition-transform active:scale-90"
+                style={{
+                  backgroundColor:
+                    savedFolderCount > 0
+                      ? 'var(--accent)'
+                      : 'var(--bg-elevated)',
+                  borderColor:
+                    savedFolderCount > 0
+                      ? 'var(--accent)'
+                      : 'var(--border-hairline)',
+                  color: savedFolderCount > 0 ? '#FFFFFF' : 'var(--accent)',
+                }}
+              >
+                <Plus size={13} weight="bold" />
+                {savedFolderCount > 0 && (
+                  <span className="font-mono text-[10px]">{savedFolderCount}</span>
+                )}
+              </button>
+            )}
+
             {!isEmpty && onSpeak && (
               <button
                 type="button"
                 aria-label="Phát âm"
-                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSpeak();
@@ -225,7 +266,7 @@ function SwipeBarCard({
           </div>
         </div>
 
-        {/* Independent Per-Bar Level Picker */}
+        {/* Independent Per-Bar Level + Folder Strip */}
         <div
           className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5"
           onPointerDown={(e) => e.stopPropagation()}
@@ -253,6 +294,31 @@ function SwipeBarCard({
               </button>
             );
           })}
+
+          {folders.map((folder) => {
+            const fKey: TrackLevelFilter = `folder:${folder.id}`;
+            const active = levelFilter === fKey;
+            const cnt = folder.items.filter((it) => it.track === track).length;
+            return (
+              <button
+                key={folder.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChangeLevel(fKey);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold transition-all active:scale-95"
+                style={{
+                  backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
+                  color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                }}
+              >
+                <FolderSimple size={11} weight={active ? 'fill' : 'duotone'} />
+                <span className="max-w-[90px] truncate">{folder.name}</span>
+                <span className="font-mono text-[9.5px] opacity-80">({cnt})</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Card Content or Cute Empty State */}
@@ -265,9 +331,15 @@ function SwipeBarCard({
             }}
           >
             <div className="min-w-0">
-              <p className="text-xs font-bold">Chưa có thẻ {label.toLowerCase()} tự tạo</p>
+              <p className="text-xs font-bold">
+                {isFolderFilter
+                  ? `Thư mục này chưa có thẻ ${label.toLowerCase()}`
+                  : `Chưa có thẻ ${label.toLowerCase()} tự tạo`}
+              </p>
               <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                Thêm thẻ riêng của bạn để học & chơi game Quizlet!
+                {isFolderFilter
+                  ? 'Chọn Tất cả/N5–N3 rồi bấm dấu + ở góc thẻ để thêm vào thư mục!'
+                  : 'Thêm thẻ riêng của bạn để học & chơi game Quizlet!'}
               </p>
             </div>
             <button
@@ -275,13 +347,23 @@ function SwipeBarCard({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                onOpenAdd();
+                if (isFolderFilter) {
+                  onChangeLevel('ALL');
+                } else {
+                  onOpenAdd();
+                }
               }}
               className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-white transition-transform active:scale-95"
               style={{ backgroundColor: 'var(--accent)' }}
             >
-              <Plus size={13} weight="bold" />
-              <span>Thêm</span>
+              {isFolderFilter ? (
+                <span>Về Tất cả</span>
+              ) : (
+                <>
+                  <Plus size={13} weight="bold" />
+                  <span>Thêm</span>
+                </>
+              )}
             </button>
           </div>
         ) : (

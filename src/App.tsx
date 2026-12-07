@@ -17,6 +17,10 @@ import {
 import { AddCardView } from './components/AddCardModal';
 import { BrowseModal } from './components/BrowseModal';
 import { DetailSheet } from './components/DetailSheet';
+import {
+  FolderPickerSheet,
+  type FolderPickerTarget,
+} from './components/FolderPickerSheet';
 import { GamesView } from './components/GamesView';
 import { SwipeBar } from './components/SwipeBar';
 import { WidgetSetupModal } from './components/WidgetSetupModal';
@@ -30,6 +34,37 @@ import type {
   VocabItem,
 } from './types';
 
+function makeFolderTarget(
+  track: TrackKey,
+  item: GrammarItem | VocabItem | KanjiItem
+): FolderPickerTarget {
+  if (track === 'grammar') {
+    const g = item as GrammarItem;
+    return {
+      ref: { track, id: g.id },
+      label: 'Ngữ pháp',
+      primary: g.pattern,
+      secondary: g.meaning,
+    };
+  }
+  if (track === 'vocab') {
+    const v = item as VocabItem;
+    return {
+      ref: { track, id: v.id },
+      label: 'Từ vựng',
+      primary: v.reading && v.reading !== v.word ? `${v.word} (${v.reading})` : v.word,
+      secondary: v.meaning,
+    };
+  }
+  const k = item as KanjiItem;
+  return {
+    ref: { track, id: k.id },
+    label: 'Kanji',
+    primary: `${k.kanji} · ${k.hanviet}`,
+    secondary: k.meaning,
+  };
+}
+
 export default function App() {
   const [data, setData] = useState<DatasetBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -38,6 +73,11 @@ export default function App() {
   const [widgetModalOpen, setWidgetModalOpen] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
   const [addInitialTrack, setAddInitialTrack] = useState<TrackKey>('vocab');
+  const [folderPickerTarget, setFolderPickerTarget] =
+    useState<FolderPickerTarget | null>(null);
+  const [initialGameFolderId, setInitialGameFolderId] = useState<string | null>(
+    null
+  );
   const [editingTarget, setEditingTarget] = useState<{
     track: TrackKey;
     item: GrammarItem | VocabItem | KanjiItem;
@@ -109,6 +149,15 @@ export default function App() {
     setActiveTab('create');
   };
 
+  const detailActiveItem =
+    detailTrack === 'grammar'
+      ? gItem
+      : detailTrack === 'vocab'
+        ? vItem
+        : detailTrack === 'kanji'
+          ? kItem
+          : null;
+
   return (
     <div className="safe-top mx-auto flex min-h-[100dvh] w-full max-w-[520px] flex-col px-4 pb-24">
       {/* Cute Top Header */}
@@ -138,7 +187,7 @@ export default function App() {
               </span>
             </div>
             <p className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-              JLPT N5–N3 &amp; Kho tự tạo
+              JLPT N5–N3 · Thư mục &amp; Quizlet
             </p>
           </div>
         </div>
@@ -198,7 +247,6 @@ export default function App() {
       {/* TAB 1: STUDY 3 INDEPENDENT BARS */}
       {activeTab === 'study' && (
         <>
-          {/* Compact Utility Row (Order + Furigana + Widget Sync) */}
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
@@ -300,6 +348,10 @@ export default function App() {
                   isCustomItem={gItem?.isCustom}
                   levelFilter={store.state.tracks.grammar.levelFilter}
                   customCount={store.customCards.grammar.length}
+                  folders={store.folders}
+                  savedFolderCount={
+                    gItem ? store.getFoldersForCard('grammar', gItem.id).length : 0
+                  }
                   position={gPos}
                   total={store.pools.grammar.length}
                   learnedCount={store.state.tracks.grammar.learnedIds.length}
@@ -314,6 +366,9 @@ export default function App() {
                   onPrev={() => store.prevTrack('grammar')}
                   onOpenDetail={() => setDetailTrack('grammar')}
                   onOpenAdd={() => openAddForTrack('grammar')}
+                  onAddToFolder={() =>
+                    gItem && setFolderPickerTarget(makeFolderTarget('grammar', gItem))
+                  }
                   onSpeak={
                     gItem
                       ? () =>
@@ -350,6 +405,10 @@ export default function App() {
                   isCustomItem={vItem?.isCustom}
                   levelFilter={store.state.tracks.vocab.levelFilter}
                   customCount={store.customCards.vocab.length}
+                  folders={store.folders}
+                  savedFolderCount={
+                    vItem ? store.getFoldersForCard('vocab', vItem.id).length : 0
+                  }
                   position={vPos}
                   total={store.pools.vocab.length}
                   learnedCount={store.state.tracks.vocab.learnedIds.length}
@@ -364,6 +423,9 @@ export default function App() {
                   onPrev={() => store.prevTrack('vocab')}
                   onOpenDetail={() => setDetailTrack('vocab')}
                   onOpenAdd={() => openAddForTrack('vocab')}
+                  onAddToFolder={() =>
+                    vItem && setFolderPickerTarget(makeFolderTarget('vocab', vItem))
+                  }
                   onSpeak={
                     vItem
                       ? () =>
@@ -423,6 +485,10 @@ export default function App() {
                   isCustomItem={kItem?.isCustom}
                   levelFilter={store.state.tracks.kanji.levelFilter}
                   customCount={store.customCards.kanji.length}
+                  folders={store.folders}
+                  savedFolderCount={
+                    kItem ? store.getFoldersForCard('kanji', kItem.id).length : 0
+                  }
                   position={kPos}
                   total={store.pools.kanji.length}
                   learnedCount={store.state.tracks.kanji.learnedIds.length}
@@ -437,6 +503,9 @@ export default function App() {
                   onPrev={() => store.prevTrack('kanji')}
                   onOpenDetail={() => setDetailTrack('kanji')}
                   onOpenAdd={() => openAddForTrack('kanji')}
+                  onAddToFolder={() =>
+                    kItem && setFolderPickerTarget(makeFolderTarget('kanji', kItem))
+                  }
                   onSpeak={
                     kItem
                       ? () =>
@@ -497,6 +566,9 @@ export default function App() {
       {activeTab === 'games' && (
         <GamesView
           allCombined={store.allCombined}
+          folders={store.folders}
+          initialFolderId={initialGameFolderId}
+          onClearInitialFolder={() => setInitialGameFolderId(null)}
           learnedIds={{
             grammar: store.state.tracks.grammar.learnedIds,
             vocab: store.state.tracks.vocab.learnedIds,
@@ -510,20 +582,30 @@ export default function App() {
         />
       )}
 
-      {/* TAB 3: ADD / MANAGE CUSTOM CARDS */}
+      {/* TAB 3: ADD CARDS & MANAGE FOLDERS */}
       {activeTab === 'create' && (
         <AddCardView
+          allCombined={store.allCombined}
           customCards={store.customCards}
+          folders={store.folders}
           editingTarget={editingTarget}
           initialTrack={addInitialTrack}
           onClearEditing={() => setEditingTarget(null)}
           onAdd={store.addCustomCard}
           onUpdate={store.updateCustomCard}
           onDelete={store.deleteCustomCard}
-          onImport={store.importCustomCards}
+          onImport={store.importBackupBundle}
+          onCreateFolder={store.createFolder}
+          onRenameFolder={store.renameFolder}
+          onDeleteFolder={store.deleteFolder}
+          onToggleCardInFolder={store.toggleCardInFolder}
           onJumpToCustomBar={(t) => {
             store.setTrackLevelFilter(t, 'CUSTOM');
             setActiveTab('study');
+          }}
+          onPlayFolderGame={(folderId) => {
+            setInitialGameFolderId(folderId);
+            setActiveTab('games');
           }}
         />
       )}
@@ -543,7 +625,7 @@ export default function App() {
             [
               { key: 'study', label: 'Học 3 thanh', Icon: BookOpen },
               { key: 'games', label: 'Game Quizlet', Icon: GameController },
-              { key: 'create', label: 'Thêm thẻ', Icon: PlusCircle },
+              { key: 'create', label: 'Thẻ & Thư mục', Icon: PlusCircle },
             ] as const
           ).map(({ key, label, Icon }) => {
             const active = activeTab === key;
@@ -555,13 +637,13 @@ export default function App() {
                   if (key !== 'create') setEditingTarget(null);
                   setActiveTab(key);
                 }}
-                className="flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs font-extrabold transition-all active:scale-95"
+                className="flex items-center justify-center gap-1 rounded-full py-2.5 text-[11px] font-extrabold transition-all active:scale-95"
                 style={{
                   backgroundColor: active ? 'var(--accent)' : 'transparent',
                   color: active ? '#FFFFFF' : 'var(--text-secondary)',
                 }}
               >
-                <Icon size={16} weight={active ? 'fill' : 'duotone'} />
+                <Icon size={15} weight={active ? 'fill' : 'duotone'} />
                 <span>{label}</span>
               </button>
             );
@@ -584,8 +666,25 @@ export default function App() {
           setActiveTab('create');
         }}
         onDeleteCustom={(t, id) => store.deleteCustomCard(t, id)}
+        onAddToFolder={(t, item) =>
+          setFolderPickerTarget(makeFolderTarget(t, item))
+        }
+        savedFolderCount={
+          detailTrack && detailActiveItem
+            ? store.getFoldersForCard(detailTrack, detailActiveItem.id).length
+            : 0
+        }
         onPlayAudio={play}
         playingKey={playingKey}
+      />
+
+      {/* Quick Folder Picker Sheet (opened via + button on any card) */}
+      <FolderPickerSheet
+        target={folderPickerTarget}
+        folders={store.folders}
+        onClose={() => setFolderPickerTarget(null)}
+        onToggleCard={store.toggleCardInFolder}
+        onCreateFolder={store.createFolder}
       />
 
       {/* iOS Scriptable Widget Setup Modal */}

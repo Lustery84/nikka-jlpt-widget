@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  CardFolder,
   CustomCardsBundle,
+  FolderCardRef,
   GameStats,
   GrammarItem,
   KanjiItem,
@@ -14,6 +16,7 @@ import type {
 const STORAGE_KEY = 'nikka_jlpt_state_v2';
 const LEGACY_STORAGE_KEY = 'nikka_jlpt_state_v1';
 const CUSTOM_CARDS_KEY = 'nikka_custom_cards_v1';
+const FOLDERS_KEY = 'nikka_folders_v1';
 const GAME_STATS_KEY = 'nikka_game_stats_v1';
 
 function getLocalToday(): string {
@@ -95,7 +98,17 @@ const DEFAULT_GAME_STATS: GameStats = {
   totalCorrect: 0,
 };
 
-const VALID_LEVELS: TrackLevelFilter[] = ['ALL', 'N5', 'N4', 'N3', 'CUSTOM'];
+function isValidLevelFilter(v: unknown): v is TrackLevelFilter {
+  if (typeof v !== 'string') return false;
+  return (
+    v === 'ALL' ||
+    v === 'N5' ||
+    v === 'N4' ||
+    v === 'N3' ||
+    v === 'CUSTOM' ||
+    v.startsWith('folder:')
+  );
+}
 
 function loadInitialState(): StudyState {
   const today = getLocalToday();
@@ -126,11 +139,10 @@ function loadInitialState(): StudyState {
       };
     }
 
-    // Migrate learnedIds & indices from v1 while upgrading default theme to Mochi Sakura light
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw);
-      const lvl: TrackLevelFilter = VALID_LEVELS.includes(legacy.levelFilter)
+      const lvl: TrackLevelFilter = isValidLevelFilter(legacy.levelFilter)
         ? legacy.levelFilter
         : 'ALL';
       return {
@@ -179,6 +191,17 @@ function loadCustomCards(): CustomCardsBundle {
   }
 }
 
+function loadFolders(): CardFolder[] {
+  try {
+    const raw = localStorage.getItem(FOLDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function loadGameStats(): GameStats {
   try {
     const raw = localStorage.getItem(GAME_STATS_KEY);
@@ -189,6 +212,7 @@ function loadGameStats(): GameStats {
         grammar: parsed.bestMatchSec?.grammar ?? null,
         vocab: parsed.bestMatchSec?.vocab ?? null,
         kanji: parsed.bestMatchSec?.kanji ?? null,
+        ...(parsed.bestMatchSec ?? {}),
       },
       quizPlayed: parsed.quizPlayed ?? 0,
       totalCorrect: parsed.totalCorrect ?? 0,
@@ -207,38 +231,43 @@ export interface DatasetBundle {
 export function useStudyStore(data: DatasetBundle | null) {
   const [state, setState] = useState<StudyState>(loadInitialState);
   const [customCards, setCustomCards] = useState<CustomCardsBundle>(loadCustomCards);
+  const [folders, setFolders] = useState<CardFolder[]>(loadFolders);
   const [gameStats, setGameStats] = useState<GameStats>(loadGameStats);
   const [initialOpenTrack, setInitialOpenTrack] = useState<TrackKey | null>(null);
   const [urlSynced, setUrlSynced] = useState(false);
 
-  // Persist core study state
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore quota errors
+      // ignore
     }
   }, [state]);
 
-  // Persist custom cards
   useEffect(() => {
     try {
       localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(customCards));
     } catch {
-      // Ignore quota errors
+      // ignore
     }
   }, [customCards]);
 
-  // Persist game stats
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
+    } catch {
+      // ignore
+    }
+  }, [folders]);
+
   useEffect(() => {
     try {
       localStorage.setItem(GAME_STATS_KEY, JSON.stringify(gameStats));
     } catch {
-      // Ignore quota errors
+      // ignore
     }
   }, [gameStats]);
 
-  // Apply theme class to <html>
   useEffect(() => {
     const root = document.documentElement;
     if (state.theme === 'dark') {
@@ -254,7 +283,6 @@ export function useStudyStore(data: DatasetBundle | null) {
     }
   }, [state.theme]);
 
-  // Combined all items (custom cards first so user immediately sees newly added cards, then N5->N4->N3)
   const allCombined = useMemo(() => {
     return {
       grammar: [...customCards.grammar, ...(data?.grammar ?? [])],
@@ -263,14 +291,30 @@ export function useStudyStore(data: DatasetBundle | null) {
     };
   }, [data, customCards]);
 
-  // Build independent filtered pools per track
+  // Build independent filtered pools per track (including folder:<id> filtering)
   const pools = useMemo(() => {
-    const filterByLevel = <T extends { level: string; isCustom?: boolean }>(
+    const filterByLevel = <T extends { id: string; level: string; isCustom?: boolean }>(
+      track: TrackKey,
       customArr: T[],
       baseArr: T[],
       lvl: TrackLevelFilter
     ): T[] => {
       if (lvl === 'CUSTOM') return customArr;
+      if (lvl.startsWith('folder:')) {
+        const folderId = lvl.slice(7);
+        const folder = folders.find((f) => f.id === folderId);
+        if (!folder) return [];
+        const idsInOrder = folder.items
+          .filter((r) => r.track === track)
+          .map((r) => r.id);
+        const map = new Map<string, T>();
+        for (const item of [...customArr, ...baseArr]) {
+          map.set(item.id, item);
+        }
+        return idsInOrder
+          .map((id) => map.get(id))
+          .filter((x): x is T => Boolean(x));
+      }
       if (lvl === 'ALL') return [...customArr, ...baseArr];
       return [
         ...customArr.filter((x) => x.level === lvl),
@@ -280,16 +324,19 @@ export function useStudyStore(data: DatasetBundle | null) {
 
     return {
       grammar: filterByLevel(
+        'grammar',
         customCards.grammar,
         data?.grammar ?? [],
         state.tracks.grammar.levelFilter
       ),
       vocab: filterByLevel(
+        'vocab',
         customCards.vocab,
         data?.vocab ?? [],
         state.tracks.vocab.levelFilter
       ),
       kanji: filterByLevel(
+        'kanji',
         customCards.kanji,
         data?.kanji ?? [],
         state.tracks.kanji.levelFilter
@@ -298,12 +345,12 @@ export function useStudyStore(data: DatasetBundle | null) {
   }, [
     data,
     customCards,
+    folders,
     state.tracks.grammar.levelFilter,
     state.tracks.vocab.levelFilter,
     state.tracks.kanji.levelFilter,
   ]);
 
-  // Build ordered index permutations for each track
   const orders = useMemo(() => {
     return {
       grammar: buildOrderedIndices(
@@ -332,17 +379,16 @@ export function useStudyStore(data: DatasetBundle | null) {
     state.tracks.kanji.seed,
   ]);
 
-  // Apply incoming URL sync params from Scriptable widget once data is loaded
   useEffect(() => {
     if (!data || urlSynced) return;
     setUrlSynced(true);
 
     const params = new URLSearchParams(window.location.search);
     const openParam = params.get('open') as TrackKey | null;
-    const lvlParam = params.get('lvl') as TrackLevelFilter | null;
-    const glvlParam = params.get('glvl') as TrackLevelFilter | null;
-    const vlvlParam = params.get('vlvl') as TrackLevelFilter | null;
-    const klvlParam = params.get('klvl') as TrackLevelFilter | null;
+    const lvlParam = params.get('lvl');
+    const glvlParam = params.get('glvl');
+    const vlvlParam = params.get('vlvl');
+    const klvlParam = params.get('klvl');
     const modeParam = params.get('mode') as OrderMode | null;
     const gParam = params.get('g');
     const vParam = params.get('v');
@@ -369,9 +415,9 @@ export function useStudyStore(data: DatasetBundle | null) {
         next.orderMode = modeParam;
       }
 
-      const resolveLvl = (specific: TrackLevelFilter | null, cur: TrackLevelFilter) => {
-        if (specific && VALID_LEVELS.includes(specific)) return specific;
-        if (lvlParam && VALID_LEVELS.includes(lvlParam)) return lvlParam;
+      const resolveLvl = (specific: string | null, cur: TrackLevelFilter) => {
+        if (isValidLevelFilter(specific)) return specific;
+        if (isValidLevelFilter(lvlParam)) return lvlParam;
         return cur;
       };
 
@@ -589,18 +635,104 @@ export function useStudyStore(data: DatasetBundle | null) {
     }));
   }, []);
 
-  // Custom cards CRUD
+  // Folder CRUD
+  const createFolder = useCallback(
+    (name: string, initialCard?: FolderCardRef) => {
+      const clean = name.trim();
+      if (!clean) return '';
+      const id = `f_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const folder: CardFolder = {
+        id,
+        name: clean,
+        createdAt: Date.now(),
+        items: initialCard ? [initialCard] : [],
+      };
+      setFolders((prev) => [folder, ...prev]);
+      return id;
+    },
+    []
+  );
+
+  const renameFolder = useCallback((folderId: string, name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setFolders((prev) =>
+      prev.map((f) => (f.id === folderId ? { ...f, name: clean } : f))
+    );
+  }, []);
+
+  const deleteFolder = useCallback((folderId: string) => {
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    const targetFilter: TrackLevelFilter = `folder:${folderId}`;
+    setState((prev) => ({
+      ...prev,
+      tracks: {
+        grammar:
+          prev.tracks.grammar.levelFilter === targetFilter
+            ? { ...prev.tracks.grammar, levelFilter: 'ALL', index: 0, history: [] }
+            : prev.tracks.grammar,
+        vocab:
+          prev.tracks.vocab.levelFilter === targetFilter
+            ? { ...prev.tracks.vocab, levelFilter: 'ALL', index: 0, history: [] }
+            : prev.tracks.vocab,
+        kanji:
+          prev.tracks.kanji.levelFilter === targetFilter
+            ? { ...prev.tracks.kanji, levelFilter: 'ALL', index: 0, history: [] }
+            : prev.tracks.kanji,
+      },
+    }));
+  }, []);
+
+  const toggleCardInFolder = useCallback(
+    (folderId: string, ref: FolderCardRef) => {
+      setFolders((prev) =>
+        prev.map((f) => {
+          if (f.id !== folderId) return f;
+          const exists = f.items.some(
+            (it) => it.track === ref.track && it.id === ref.id
+          );
+          return {
+            ...f,
+            items: exists
+              ? f.items.filter((it) => !(it.track === ref.track && it.id === ref.id))
+              : [ref, ...f.items],
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const getFoldersForCard = useCallback(
+    (track: TrackKey, id: string) => {
+      return folders.filter((f) =>
+        f.items.some((it) => it.track === track && it.id === id)
+      );
+    },
+    [folders]
+  );
+
+  // Custom cards CRUD (optionally auto-add to a folder)
   const addCustomCard = useCallback(
     (
       track: TrackKey,
-      card: Omit<GrammarItem, 'id'> | Omit<VocabItem, 'id'> | Omit<KanjiItem, 'id'>
+      card: Omit<GrammarItem, 'id'> | Omit<VocabItem, 'id'> | Omit<KanjiItem, 'id'>,
+      folderId?: string
     ) => {
       const id = `C-${track[0].toUpperCase()}-${Date.now()}`;
       setCustomCards((prev) => ({
         ...prev,
         [track]: [{ ...card, id, isCustom: true }, ...prev[track]],
       }));
-      // Jump that track to index 0 so user can see it if they switch to CUSTOM or ALL
+      if (folderId) {
+        setFolders((prev) =>
+          prev.map((f) =>
+            f.id === folderId
+              ? { ...f, items: [{ track, id }, ...f.items] }
+              : f
+          )
+        );
+      }
       setState((prev) => ({
         ...prev,
         tracks: {
@@ -634,6 +766,12 @@ export function useStudyStore(data: DatasetBundle | null) {
       ...prev,
       [track]: prev[track].filter((x) => x.id !== id),
     }));
+    setFolders((prev) =>
+      prev.map((f) => ({
+        ...f,
+        items: f.items.filter((it) => !(it.track === track && it.id === id)),
+      }))
+    );
     setState((prev) => ({
       ...prev,
       tracks: {
@@ -647,33 +785,48 @@ export function useStudyStore(data: DatasetBundle | null) {
     }));
   }, []);
 
-  const importCustomCards = useCallback((bundle: CustomCardsBundle) => {
-    setCustomCards((prev) => {
-      const mergeUnique = <T extends { id: string }>(cur: T[], incoming: T[]) => {
-        const existing = new Set(cur.map((x) => x.id));
-        const filtered = (incoming || [])
-          .filter((x) => x && x.id && !existing.has(x.id))
-          .map((x) => ({ ...x, isCustom: true }));
-        return [...filtered, ...cur];
-      };
-      return {
-        grammar: mergeUnique(prev.grammar, bundle.grammar ?? []),
-        vocab: mergeUnique(prev.vocab, bundle.vocab ?? []),
-        kanji: mergeUnique(prev.kanji, bundle.kanji ?? []),
-      };
-    });
-  }, []);
+  const importBackupBundle = useCallback(
+    (bundle: {
+      grammar?: GrammarItem[];
+      vocab?: VocabItem[];
+      kanji?: KanjiItem[];
+      folders?: CardFolder[];
+    }) => {
+      setCustomCards((prev) => {
+        const mergeUnique = <T extends { id: string }>(cur: T[], incoming: T[]) => {
+          const existing = new Set(cur.map((x) => x.id));
+          const filtered = (incoming || [])
+            .filter((x) => x && x.id && !existing.has(x.id))
+            .map((x) => ({ ...x, isCustom: true }));
+          return [...filtered, ...cur];
+        };
+        return {
+          grammar: mergeUnique(prev.grammar, bundle.grammar ?? []),
+          vocab: mergeUnique(prev.vocab, bundle.vocab ?? []),
+          kanji: mergeUnique(prev.kanji, bundle.kanji ?? []),
+        };
+      });
+      if (Array.isArray(bundle.folders)) {
+        setFolders((prev) => {
+          const existing = new Set(prev.map((f) => f.id));
+          const incoming = bundle.folders!.filter((f) => f && f.id && !existing.has(f.id));
+          return [...incoming, ...prev];
+        });
+      }
+    },
+    []
+  );
 
-  const recordMatchBest = useCallback((track: TrackKey, seconds: number) => {
+  const recordMatchBest = useCallback((key: string, seconds: number) => {
     setGameStats((prev) => {
-      const oldBest = prev.bestMatchSec[track];
+      const oldBest = prev.bestMatchSec[key] ?? null;
       const nextBest =
         oldBest === null || seconds < oldBest ? seconds : oldBest;
       return {
         ...prev,
         bestMatchSec: {
           ...prev.bestMatchSec,
-          [track]: nextBest,
+          [key]: nextBest,
         },
       };
     });
@@ -689,7 +842,7 @@ export function useStudyStore(data: DatasetBundle | null) {
 
   const buildScriptableSyncUrl = useCallback(() => {
     const mapWidgetLvl = (l: TrackLevelFilter) =>
-      l === 'CUSTOM' ? 'ALL' : l;
+      l === 'CUSTOM' || l.startsWith('folder:') ? 'ALL' : l;
     const q = new URLSearchParams({
       sync: '1',
       glvl: mapWidgetLvl(state.tracks.grammar.levelFilter),
@@ -710,6 +863,7 @@ export function useStudyStore(data: DatasetBundle | null) {
   return {
     state,
     customCards,
+    folders,
     gameStats,
     allCombined,
     pools,
@@ -723,10 +877,15 @@ export function useStudyStore(data: DatasetBundle | null) {
     toggleOrderMode,
     toggleFurigana,
     toggleTheme,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    toggleCardInFolder,
+    getFoldersForCard,
     addCustomCard,
     updateCustomCard,
     deleteCustomCard,
-    importCustomCards,
+    importBackupBundle,
     recordMatchBest,
     recordQuizResult,
     buildScriptableSyncUrl,

@@ -5,6 +5,7 @@ import {
   Cards,
   Check,
   Fire,
+  FolderSimple,
   GameController,
   Lightning,
   Sparkle,
@@ -14,6 +15,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type {
+  CardFolder,
   GameStats,
   GrammarItem,
   KanjiItem,
@@ -22,7 +24,7 @@ import type {
 } from '../types';
 
 type GameKind = 'quiz' | 'match' | 'flash3d';
-type DeckScope = 'ALL' | 'N5' | 'N4' | 'N3' | 'LEARNED' | 'CUSTOM';
+type DeckScope = 'ALL' | 'N5' | 'N4' | 'N3' | 'LEARNED' | 'CUSTOM' | `folder:${string}`;
 
 interface UnifiedCard {
   id: string;
@@ -41,10 +43,13 @@ interface GamesViewProps {
     vocab: VocabItem[];
     kanji: KanjiItem[];
   };
+  folders: CardFolder[];
+  initialFolderId?: string | null;
+  onClearInitialFolder?: () => void;
   learnedIds: Record<TrackKey, string[]>;
   gameStats: GameStats;
   onPlayAudio: (key: string, url: string | null | undefined, text: string) => void;
-  onRecordMatchBest: (track: TrackKey, sec: number) => void;
+  onRecordMatchBest: (key: string, sec: number) => void;
   onRecordQuizResult: (correct: number) => void;
   onGoCreate: (track: TrackKey) => void;
 }
@@ -106,6 +111,9 @@ function toUnified(
 
 export function GamesView({
   allCombined,
+  folders,
+  initialFolderId,
+  onClearInitialFolder,
   learnedIds,
   gameStats,
   onPlayAudio,
@@ -117,7 +125,36 @@ export function GamesView({
   const [scope, setScope] = useState<DeckScope>('ALL');
   const [activeGame, setActiveGame] = useState<GameKind | null>(null);
 
+  useEffect(() => {
+    if (initialFolderId) {
+      setScope(`folder:${initialFolderId}`);
+      onClearInitialFolder?.();
+    }
+  }, [initialFolderId, onClearInitialFolder]);
+
+  const isFolderScope = scope.startsWith('folder:');
+
   const deck = useMemo<UnifiedCard[]>(() => {
+    if (scope.startsWith('folder:')) {
+      const folderId = scope.slice(7);
+      const folder = folders.find((f) => f.id === folderId);
+      if (!folder) return [];
+      const out: UnifiedCard[] = [];
+      const gMap = new Map(allCombined.grammar.map((x) => [x.id, x]));
+      const vMap = new Map(allCombined.vocab.map((x) => [x.id, x]));
+      const kMap = new Map(allCombined.kanji.map((x) => [x.id, x]));
+      for (const ref of folder.items) {
+        if (ref.track === 'grammar' && gMap.has(ref.id)) {
+          out.push(toUnified('grammar', gMap.get(ref.id)!));
+        } else if (ref.track === 'vocab' && vMap.has(ref.id)) {
+          out.push(toUnified('vocab', vMap.get(ref.id)!));
+        } else if (ref.track === 'kanji' && kMap.has(ref.id)) {
+          out.push(toUnified('kanji', kMap.get(ref.id)!));
+        }
+      }
+      return out;
+    }
+
     const raw: (GrammarItem | VocabItem | KanjiItem)[] = allCombined[track];
     const learnedSet = new Set(learnedIds[track]);
     let filtered: (GrammarItem | VocabItem | KanjiItem)[] = raw;
@@ -129,7 +166,9 @@ export function GamesView({
       filtered = raw.filter((x) => learnedSet.has(x.id));
     }
     return filtered.map((x) => toUnified(track, x));
-  }, [allCombined, learnedIds, scope, track]);
+  }, [allCombined, folders, learnedIds, scope, track]);
+
+  const statsKey = isFolderScope ? scope : track;
 
   if (activeGame === 'quiz') {
     return (
@@ -146,9 +185,9 @@ export function GamesView({
     return (
       <MatchMode
         deck={deck}
-        bestSec={gameStats.bestMatchSec[track]}
+        bestSec={gameStats.bestMatchSec[statsKey] ?? null}
         onExit={() => setActiveGame(null)}
-        onWin={(sec) => onRecordMatchBest(track, sec)}
+        onWin={(sec) => onRecordMatchBest(statsKey, sec)}
       />
     );
   }
@@ -194,7 +233,7 @@ export function GamesView({
             className="mt-0.5 text-xs"
             style={{ color: 'var(--text-secondary)' }}
           >
-            Chọn bộ thẻ bên dưới rồi luyện phản xạ với 3 mini-game!
+            Chọn bộ thẻ N5–N3 hoặc Thư mục riêng để chơi 3 mini-game!
           </p>
           <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] font-bold">
             <span
@@ -207,7 +246,7 @@ export function GamesView({
               <Trophy size={11} weight="duotone" />
               Đúng {gameStats.totalCorrect} câu
             </span>
-            {gameStats.bestMatchSec[track] !== null && (
+            {(gameStats.bestMatchSec[statsKey] ?? null) !== null && (
               <span
                 className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono"
                 style={{
@@ -216,7 +255,7 @@ export function GamesView({
                 }}
               >
                 <Timer size={11} weight="duotone" />
-                Kỷ lục ghép: {gameStats.bestMatchSec[track]!.toFixed(1)}s
+                Kỷ lục ghép: {gameStats.bestMatchSec[statsKey]!.toFixed(1)}s
               </span>
             )}
           </div>
@@ -242,29 +281,31 @@ export function GamesView({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
-          {(
-            [
-              ['vocab', 'Từ vựng'],
-              ['grammar', 'Ngữ pháp'],
-              ['kanji', 'Kanji'],
-            ] as [TrackKey, string][]
-          ).map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setTrack(k)}
-              className="rounded-full py-1.5 text-xs font-extrabold transition-all active:scale-95"
-              style={{
-                backgroundColor:
-                  track === k ? 'var(--accent)' : 'var(--bg-elevated)',
-                color: track === k ? '#FFFFFF' : 'var(--text-secondary)',
-              }}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
+        {!isFolderScope && (
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                ['vocab', 'Từ vựng'],
+                ['grammar', 'Ngữ pháp'],
+                ['kanji', 'Kanji'],
+              ] as [TrackKey, string][]
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTrack(k)}
+                className="rounded-full py-1.5 text-xs font-extrabold transition-all active:scale-95"
+                style={{
+                  backgroundColor:
+                    track === k ? 'var(--accent)' : 'var(--bg-elevated)',
+                  color: track === k ? '#FFFFFF' : 'var(--text-secondary)',
+                }}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-1.5">
           {(
@@ -293,6 +334,34 @@ export function GamesView({
               {lbl}
             </button>
           ))}
+
+          {folders.map((folder) => {
+            const fScope: DeckScope = `folder:${folder.id}`;
+            const active = scope === fScope;
+            return (
+              <button
+                key={folder.id}
+                type="button"
+                onClick={() => setScope(fScope)}
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-transform active:scale-95"
+                style={{
+                  backgroundColor: active
+                    ? 'var(--accent)'
+                    : 'var(--bg-elevated)',
+                  borderColor: active
+                    ? 'var(--accent)'
+                    : 'var(--border-hairline)',
+                  color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                }}
+              >
+                <FolderSimple size={12} weight={active ? 'fill' : 'duotone'} />
+                <span>{folder.name}</span>
+                <span className="font-mono text-[10px] opacity-80">
+                  ({folder.items.length})
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {!canQuizOrMatch && (
@@ -519,7 +588,6 @@ function QuizMode({
             <button
               type="button"
               onClick={() => {
-                // Pad distractors from full deck if wrongCards < 4
                 const qs = wrongCards.map((target) => {
                   const distractors = shuffleArr(
                     deck.filter((c) => c.id !== target.id)
@@ -597,7 +665,6 @@ function QuizMode({
         </div>
       </div>
 
-      {/* Question Card */}
       <motion.div
         key={q.target.id + idx}
         initial={{ opacity: 0, y: 10 }}
@@ -649,7 +716,6 @@ function QuizMode({
         )}
       </motion.div>
 
-      {/* 4 Options */}
       <div className="space-y-2">
         {q.options.map((opt) => {
           const isChosen = selectedId === opt.id;
@@ -704,7 +770,7 @@ function QuizMode({
   );
 }
 
-/* ==================== GAME 2: QUIZLET MATCH (GHÉP THẺ SIÊU TỐC) ==================== */
+/* ==================== GAME 2: QUIZLET MATCH ==================== */
 interface MatchTile {
   uid: string;
   pairId: string;
@@ -894,7 +960,6 @@ function MatchMode({
         </div>
       </div>
 
-      {/* 3x4 Grid of 12 tiles */}
       <div className="grid grid-cols-3 gap-2">
         {tiles.map((tile) => {
           const isMatched = matchedIds.includes(tile.uid);
@@ -1053,7 +1118,6 @@ function Flash3DMode({
         </span>
       </div>
 
-      {/* Spatial 3D Flip Card */}
       <div
         className="perspective-1000 cursor-pointer select-none"
         onClick={() => setFlipped((f) => !f)}
@@ -1063,7 +1127,6 @@ function Flash3DMode({
           transition={{ type: 'spring', stiffness: 260, damping: 24 }}
           className="preserve-3d relative min-h-[250px] w-full"
         >
-          {/* Front */}
           <div
             className="backface-hidden absolute inset-0 flex flex-col justify-between rounded-[24px] border p-5"
             style={{
@@ -1114,7 +1177,6 @@ function Flash3DMode({
             </p>
           </div>
 
-          {/* Back */}
           <div
             className="backface-hidden rotate-y-180 absolute inset-0 flex flex-col justify-between rounded-[24px] border p-5"
             style={{
@@ -1159,7 +1221,6 @@ function Flash3DMode({
         </motion.div>
       </div>
 
-      {/* Bottom Flashcard Controls */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"

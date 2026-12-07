@@ -1,5 +1,5 @@
 export type JlptLevel = 'N5' | 'N4' | 'N3';
-export type TrackLevelFilter = 'ALL' | JlptLevel | 'CUSTOM';
+export type TrackLevelFilter = 'ALL' | JlptLevel | 'CUSTOM' | `folder:${string}`;
 export type OrderMode = 'seq' | 'shuffle';
 export type TrackKey = 'grammar' | 'vocab' | 'kanji';
 export type ThemeMode = 'light' | 'dark';
@@ -62,8 +62,20 @@ export interface CustomCardsBundle {
   kanji: KanjiItem[];
 }
 
+export interface FolderCardRef {
+  track: TrackKey;
+  id: string;
+}
+
+export interface CardFolder {
+  id: string;
+  name: string;
+  createdAt: number;
+  items: FolderCardRef[];
+}
+
 export interface GameStats {
-  bestMatchSec: Record<TrackKey, number | null>;
+  bestMatchSec: Record<string, number | null>;
   quizPlayed: number;
   totalCorrect: number;
 }

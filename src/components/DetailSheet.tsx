@@ -6,6 +6,7 @@ import {
   ArrowSquareOut,
   Check,
   PencilSimple,
+  Plus,
   Sparkle,
   SpeakerHigh,
   Trash,
@@ -29,6 +30,8 @@ interface DetailSheetProps {
   onPrev: (track: TrackKey) => void;
   onEditCustom?: (track: TrackKey, item: GrammarItem | VocabItem | KanjiItem) => void;
   onDeleteCustom?: (track: TrackKey, id: string) => void;
+  onAddToFolder?: (track: TrackKey, item: GrammarItem | VocabItem | KanjiItem) => void;
+  savedFolderCount?: number;
   onPlayAudio: (key: string, url: string | null | undefined, text: string) => void;
   playingKey: string | null;
 }
@@ -44,6 +47,8 @@ export function DetailSheet({
   onPrev,
   onEditCustom,
   onDeleteCustom,
+  onAddToFolder,
+  savedFolderCount = 0,
   onPlayAudio,
   playingKey,
 }: DetailSheetProps) {
@@ -140,6 +145,28 @@ export function DetailSheet({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {onAddToFolder && (
+                  <button
+                    type="button"
+                    aria-label="Lưu vào thư mục"
+                    onClick={() => onAddToFolder(track, activeItem)}
+                    className="inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-extrabold transition-transform active:scale-90"
+                    style={{
+                      backgroundColor:
+                        savedFolderCount > 0
+                          ? 'var(--accent)'
+                          : 'var(--bg-elevated)',
+                      borderColor:
+                        savedFolderCount > 0
+                          ? 'var(--accent)'
+                          : 'var(--border-hairline)',
+                      color: savedFolderCount > 0 ? '#FFFFFF' : 'var(--accent)',
+                    }}
+                  >
+                    <Plus size={14} weight="bold" />
+                    <span>{savedFolderCount > 0 ? `Đã lưu (${savedFolderCount})` : 'Thư mục'}</span>
+                  </button>
+                )}
                 {activeItem.isCustom && onEditCustom && (
                   <button
                     type="button"
