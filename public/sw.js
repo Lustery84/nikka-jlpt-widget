@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nikka-jlpt-v4';
+const CACHE_NAME = 'nikka-jlpt-v5';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CardFolder,
   CustomCardsBundle,
@@ -8,6 +8,7 @@ import type {
   KanjiItem,
   OrderMode,
   StudyState,
+  SyncSnapshot,
   TrackKey,
   TrackLevelFilter,
   VocabItem,
@@ -18,6 +19,7 @@ const LEGACY_STORAGE_KEY = 'nikka_jlpt_state_v1';
 const CUSTOM_CARDS_KEY = 'nikka_custom_cards_v1';
 const FOLDERS_KEY = 'nikka_folders_v1';
 const GAME_STATS_KEY = 'nikka_game_stats_v1';
+const LAST_MODIFIED_KEY = 'nikka_last_modified_v1';
 
 function getLocalToday(): string {
   const d = new Date();
@@ -105,6 +107,7 @@ function isValidLevelFilter(v: unknown): v is TrackLevelFilter {
     v === 'N5' ||
     v === 'N4' ||
     v === 'N3' ||
+    v === 'LEARNED' ||
     v === 'CUSTOM' ||
     v.startsWith('folder:')
   );
@@ -222,6 +225,15 @@ function loadGameStats(): GameStats {
   }
 }
 
+function loadLastModified(): number {
+  try {
+    const v = Number(localStorage.getItem(LAST_MODIFIED_KEY));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export interface DatasetBundle {
   grammar: GrammarItem[];
   vocab: VocabItem[];
@@ -233,40 +245,40 @@ export function useStudyStore(data: DatasetBundle | null) {
   const [customCards, setCustomCards] = useState<CustomCardsBundle>(loadCustomCards);
   const [folders, setFolders] = useState<CardFolder[]>(loadFolders);
   const [gameStats, setGameStats] = useState<GameStats>(loadGameStats);
+  const [lastModifiedAt, setLastModifiedAt] = useState<number>(loadLastModified);
   const [initialOpenTrack, setInitialOpenTrack] = useState<TrackKey | null>(null);
   const [urlSynced, setUrlSynced] = useState(false);
+
+  // Skip bumping lastModifiedAt when applying a remote merge
+  const suppressDirtyRef = useRef(false);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore
-    }
-  }, [state]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(customCards));
-    } catch {
-      // ignore
-    }
-  }, [customCards]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
-    } catch {
-      // ignore
-    }
-  }, [folders]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(GAME_STATS_KEY, JSON.stringify(gameStats));
     } catch {
       // ignore
     }
-  }, [gameStats]);
+
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
+    if (suppressDirtyRef.current) {
+      suppressDirtyRef.current = false;
+      return;
+    }
+    const now = Date.now();
+    setLastModifiedAt(now);
+    try {
+      localStorage.setItem(LAST_MODIFIED_KEY, String(now));
+    } catch {
+      // ignore
+    }
+  }, [state, customCards, folders, gameStats]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -291,15 +303,27 @@ export function useStudyStore(data: DatasetBundle | null) {
     };
   }, [data, customCards]);
 
-  // Build independent filtered pools per track (including folder:<id> filtering)
+  // Build independent filtered pools per track (including LEARNED & folder:<id>)
   const pools = useMemo(() => {
     const filterByLevel = <T extends { id: string; level: string; isCustom?: boolean }>(
       track: TrackKey,
       customArr: T[],
       baseArr: T[],
-      lvl: TrackLevelFilter
+      lvl: TrackLevelFilter,
+      learnedIds: string[]
     ): T[] => {
       if (lvl === 'CUSTOM') return customArr;
+      if (lvl === 'LEARNED') {
+        const map = new Map<string, T>();
+        for (const item of [...customArr, ...baseArr]) {
+          map.set(item.id, item);
+        }
+        // Reverse order so most recently learned card appears first
+        return [...learnedIds]
+          .reverse()
+          .map((id) => map.get(id))
+          .filter((x): x is T => Boolean(x));
+      }
       if (lvl.startsWith('folder:')) {
         const folderId = lvl.slice(7);
         const folder = folders.find((f) => f.id === folderId);
@@ -327,19 +351,22 @@ export function useStudyStore(data: DatasetBundle | null) {
         'grammar',
         customCards.grammar,
         data?.grammar ?? [],
-        state.tracks.grammar.levelFilter
+        state.tracks.grammar.levelFilter,
+        state.tracks.grammar.learnedIds
       ),
       vocab: filterByLevel(
         'vocab',
         customCards.vocab,
         data?.vocab ?? [],
-        state.tracks.vocab.levelFilter
+        state.tracks.vocab.levelFilter,
+        state.tracks.vocab.learnedIds
       ),
       kanji: filterByLevel(
         'kanji',
         customCards.kanji,
         data?.kanji ?? [],
-        state.tracks.kanji.levelFilter
+        state.tracks.kanji.levelFilter,
+        state.tracks.kanji.learnedIds
       ),
     };
   }, [
@@ -347,8 +374,11 @@ export function useStudyStore(data: DatasetBundle | null) {
     customCards,
     folders,
     state.tracks.grammar.levelFilter,
+    state.tracks.grammar.learnedIds,
     state.tracks.vocab.levelFilter,
+    state.tracks.vocab.learnedIds,
     state.tracks.kanji.levelFilter,
+    state.tracks.kanji.learnedIds,
   ]);
 
   const orders = useMemo(() => {
@@ -494,10 +524,10 @@ export function useStudyStore(data: DatasetBundle | null) {
         const curPos = ((tState.index % poolLen) + poolLen) % poolLen;
         const curOrder = orders[track];
         const curItem = pools[track][curOrder[curPos]];
-        const nextLearned =
-          curItem && !tState.learnedIds.includes(curItem.id)
-            ? [...tState.learnedIds, curItem.id]
-            : tState.learnedIds;
+        // Keep learnedIds ordered chronologically (most recently learned at the end)
+        const nextLearned = curItem
+          ? [...tState.learnedIds.filter((id) => id !== curItem.id), curItem.id]
+          : tState.learnedIds;
         const nextIdx = (curPos + 1) % poolLen;
         const nextHistory = [...tState.history.slice(-49), curPos];
 
@@ -546,25 +576,70 @@ export function useStudyStore(data: DatasetBundle | null) {
     [pools]
   );
 
-  const jumpToItem = useCallback(
-    (track: TrackKey, itemId: string) => {
-      const pool = pools[track];
-      const rawPoolIdx = pool.findIndex((x) => x.id === itemId);
-      if (rawPoolIdx === -1) return;
-      const orderPos = orders[track].indexOf(rawPoolIdx);
-      const targetIdx = orderPos !== -1 ? orderPos : rawPoolIdx;
-      setState((prev) => ({
+  const toggleLearned = useCallback((track: TrackKey, itemId: string) => {
+    setState((prev) => {
+      const tState = prev.tracks[track];
+      const exists = tState.learnedIds.includes(itemId);
+      const nextLearned = exists
+        ? tState.learnedIds.filter((x) => x !== itemId)
+        : [...tState.learnedIds, itemId];
+      return {
         ...prev,
         tracks: {
           ...prev.tracks,
           [track]: {
-            ...prev.tracks[track],
-            index: targetIdx,
+            ...tState,
+            learnedIds: nextLearned,
           },
         },
-      }));
+      };
+    });
+  }, []);
+
+  const jumpToItem = useCallback(
+    (track: TrackKey, itemId: string) => {
+      const pool = pools[track];
+      const rawPoolIdx = pool.findIndex((x) => x.id === itemId);
+      if (rawPoolIdx !== -1) {
+        const orderPos = orders[track].indexOf(rawPoolIdx);
+        const targetIdx = orderPos !== -1 ? orderPos : rawPoolIdx;
+        setState((prev) => ({
+          ...prev,
+          tracks: {
+            ...prev.tracks,
+            [track]: {
+              ...prev.tracks[track],
+              index: targetIdx,
+            },
+          },
+        }));
+        return;
+      }
+      // If item isn't in current filtered pool, switch that track to ALL and jump there
+      const fullPool = allCombined[track];
+      const fullIdx = fullPool.findIndex((x) => x.id === itemId);
+      if (fullIdx === -1) return;
+      setState((prev) => {
+        const fullOrder = buildOrderedIndices(
+          fullPool.length,
+          prev.orderMode,
+          prev.tracks[track].seed
+        );
+        const orderPos = fullOrder.indexOf(fullIdx);
+        return {
+          ...prev,
+          tracks: {
+            ...prev.tracks,
+            [track]: {
+              ...prev.tracks[track],
+              levelFilter: 'ALL',
+              index: orderPos !== -1 ? orderPos : fullIdx,
+            },
+          },
+        };
+      });
     },
-    [orders, pools]
+    [allCombined, orders, pools]
   );
 
   const setTrackLevelFilter = useCallback(
@@ -712,7 +787,6 @@ export function useStudyStore(data: DatasetBundle | null) {
     [folders]
   );
 
-  // Custom cards CRUD (optionally auto-add to a folder)
   const addCustomCard = useCallback(
     (
       track: TrackKey,
@@ -840,9 +914,162 @@ export function useStudyStore(data: DatasetBundle | null) {
     }));
   }, []);
 
+  // Export & Smart Conflict-Free Merge for iPhone <-> iPad Sync
+  const exportSyncSnapshot = useCallback((): SyncSnapshot => {
+    return {
+      version: 1,
+      updatedAt: lastModifiedAt || Date.now(),
+      state,
+      customCards,
+      folders,
+      gameStats,
+    };
+  }, [customCards, folders, gameStats, lastModifiedAt, state]);
+
+  const mergeSyncSnapshot = useCallback(
+    (incoming: SyncSnapshot): SyncSnapshot => {
+      const localUpdated = lastModifiedAt;
+      const incomingNewer = (incoming.updatedAt || 0) > localUpdated;
+
+      const mergeIdUnion = (localIds: string[], remoteIds: string[]) => {
+        const seen = new Set(localIds);
+        const out = [...localIds];
+        for (const id of remoteIds || []) {
+          if (!seen.has(id)) {
+            seen.add(id);
+            out.push(id);
+          }
+        }
+        return out;
+      };
+
+      const mergeCards = <T extends { id: string }>(
+        localArr: T[],
+        remoteArr: T[]
+      ): T[] => {
+        const map = new Map<string, T>();
+        for (const item of localArr) map.set(item.id, item);
+        for (const item of remoteArr || []) {
+          if (!map.has(item.id) || incomingNewer) {
+            map.set(item.id, { ...item, isCustom: true });
+          }
+        }
+        return Array.from(map.values());
+      };
+
+      const mergeFolders = (
+        localF: CardFolder[],
+        remoteF: CardFolder[]
+      ): CardFolder[] => {
+        const map = new Map<string, CardFolder>();
+        for (const f of localF) map.set(f.id, f);
+        for (const rf of remoteF || []) {
+          const lf = map.get(rf.id);
+          if (!lf) {
+            map.set(rf.id, rf);
+          } else {
+            const itemMap = new Map<string, FolderCardRef>();
+            for (const it of lf.items) itemMap.set(`${it.track}:${it.id}`, it);
+            for (const it of rf.items || []) itemMap.set(`${it.track}:${it.id}`, it);
+            map.set(rf.id, {
+              ...lf,
+              name: incomingNewer ? rf.name : lf.name,
+              items: Array.from(itemMap.values()),
+            });
+          }
+        }
+        return Array.from(map.values());
+      };
+
+      const today = getLocalToday();
+      const mergedState: StudyState = {
+        orderMode: incomingNewer ? incoming.state.orderMode : state.orderMode,
+        showFurigana: state.showFurigana,
+        theme: state.theme,
+        todayDate: today,
+        todayCount: Math.max(
+          state.todayDate === today ? state.todayCount : 0,
+          incoming.state.todayDate === today ? incoming.state.todayCount : 0
+        ),
+        tracks: {
+          grammar: {
+            ...(incomingNewer ? incoming.state.tracks.grammar : state.tracks.grammar),
+            learnedIds: mergeIdUnion(
+              state.tracks.grammar.learnedIds,
+              incoming.state.tracks.grammar?.learnedIds ?? []
+            ),
+          },
+          vocab: {
+            ...(incomingNewer ? incoming.state.tracks.vocab : state.tracks.vocab),
+            learnedIds: mergeIdUnion(
+              state.tracks.vocab.learnedIds,
+              incoming.state.tracks.vocab?.learnedIds ?? []
+            ),
+          },
+          kanji: {
+            ...(incomingNewer ? incoming.state.tracks.kanji : state.tracks.kanji),
+            learnedIds: mergeIdUnion(
+              state.tracks.kanji.learnedIds,
+              incoming.state.tracks.kanji?.learnedIds ?? []
+            ),
+          },
+        },
+      };
+
+      const mergedCustom: CustomCardsBundle = {
+        grammar: mergeCards(customCards.grammar, incoming.customCards?.grammar ?? []),
+        vocab: mergeCards(customCards.vocab, incoming.customCards?.vocab ?? []),
+        kanji: mergeCards(customCards.kanji, incoming.customCards?.kanji ?? []),
+      };
+
+      const mergedFolders = mergeFolders(folders, incoming.folders ?? []);
+
+      const mergedBest: Record<string, number | null> = {
+        ...gameStats.bestMatchSec,
+      };
+      for (const [k, v] of Object.entries(incoming.gameStats?.bestMatchSec ?? {})) {
+        if (typeof v === 'number') {
+          const cur = mergedBest[k];
+          mergedBest[k] = cur === null || cur === undefined || v < cur ? v : cur;
+        }
+      }
+      const mergedStats: GameStats = {
+        bestMatchSec: mergedBest,
+        quizPlayed: Math.max(gameStats.quizPlayed, incoming.gameStats?.quizPlayed ?? 0),
+        totalCorrect: Math.max(
+          gameStats.totalCorrect,
+          incoming.gameStats?.totalCorrect ?? 0
+        ),
+      };
+
+      const mergedTs = Math.max(localUpdated, incoming.updatedAt || 0, Date.now());
+      suppressDirtyRef.current = true;
+      setState(mergedState);
+      setCustomCards(mergedCustom);
+      setFolders(mergedFolders);
+      setGameStats(mergedStats);
+      setLastModifiedAt(mergedTs);
+      try {
+        localStorage.setItem(LAST_MODIFIED_KEY, String(mergedTs));
+      } catch {
+        // ignore
+      }
+
+      return {
+        version: 1,
+        updatedAt: mergedTs,
+        state: mergedState,
+        customCards: mergedCustom,
+        folders: mergedFolders,
+        gameStats: mergedStats,
+      };
+    },
+    [customCards, folders, gameStats, lastModifiedAt, state]
+  );
+
   const buildScriptableSyncUrl = useCallback(() => {
     const mapWidgetLvl = (l: TrackLevelFilter) =>
-      l === 'CUSTOM' || l.startsWith('folder:') ? 'ALL' : l;
+      l === 'CUSTOM' || l === 'LEARNED' || l.startsWith('folder:') ? 'ALL' : l;
     const q = new URLSearchParams({
       sync: '1',
       glvl: mapWidgetLvl(state.tracks.grammar.levelFilter),
@@ -865,6 +1092,7 @@ export function useStudyStore(data: DatasetBundle | null) {
     customCards,
     folders,
     gameStats,
+    lastModifiedAt,
     allCombined,
     pools,
     currentItems,
@@ -872,6 +1100,7 @@ export function useStudyStore(data: DatasetBundle | null) {
     clearInitialOpenTrack: () => setInitialOpenTrack(null),
     advanceTrack,
     prevTrack,
+    toggleLearned,
     jumpToItem,
     setTrackLevelFilter,
     toggleOrderMode,
@@ -888,6 +1117,8 @@ export function useStudyStore(data: DatasetBundle | null) {
     importBackupBundle,
     recordMatchBest,
     recordQuizResult,
+    exportSyncSnapshot,
+    mergeSyncSnapshot,
     buildScriptableSyncUrl,
   };
 }

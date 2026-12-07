@@ -52,6 +52,7 @@ const BAR_LEVELS: { key: TrackLevelFilter; label: string }[] = [
   { key: 'N5', label: 'N5' },
   { key: 'N4', label: 'N4' },
   { key: 'N3', label: 'N3' },
+  { key: 'LEARNED', label: 'Đã học' },
   { key: 'CUSTOM', label: 'Của tôi' },
 ];
 
@@ -274,7 +275,11 @@ function SwipeBarCard({
           {BAR_LEVELS.map((opt) => {
             const active = levelFilter === opt.key;
             const suffix =
-              opt.key === 'CUSTOM' && customCount > 0 ? ` (${customCount})` : '';
+              opt.key === 'CUSTOM' && customCount > 0
+                ? ` (${customCount})`
+                : opt.key === 'LEARNED' && learnedCount > 0
+                  ? ` (${learnedCount})`
+                  : '';
             return (
               <button
                 key={opt.key}
@@ -334,12 +339,16 @@ function SwipeBarCard({
               <p className="text-xs font-bold">
                 {isFolderFilter
                   ? `Thư mục này chưa có thẻ ${label.toLowerCase()}`
-                  : `Chưa có thẻ ${label.toLowerCase()} tự tạo`}
+                  : levelFilter === 'LEARNED'
+                    ? `Bạn chưa học thẻ ${label.toLowerCase()} nào`
+                    : `Chưa có thẻ ${label.toLowerCase()} tự tạo`}
               </p>
               <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
                 {isFolderFilter
                   ? 'Chọn Tất cả/N5–N3 rồi bấm dấu + ở góc thẻ để thêm vào thư mục!'
-                  : 'Thêm thẻ riêng của bạn để học & chơi game Quizlet!'}
+                  : levelFilter === 'LEARNED'
+                    ? 'Hãy bấm "Học xong" hoặc vuốt trái thẻ để lưu lịch sử ôn tập!'
+                    : 'Thêm thẻ riêng của bạn để học & chơi game Quizlet!'}
               </p>
             </div>
             <button
@@ -347,7 +356,7 @@ function SwipeBarCard({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                if (isFolderFilter) {
+                if (isFolderFilter || levelFilter === 'LEARNED') {
                   onChangeLevel('ALL');
                 } else {
                   onOpenAdd();
@@ -356,7 +365,7 @@ function SwipeBarCard({
               className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-white transition-transform active:scale-95"
               style={{ backgroundColor: 'var(--accent)' }}
             >
-              {isFolderFilter ? (
+              {isFolderFilter || levelFilter === 'LEARNED' ? (
                 <span>Về Tất cả</span>
               ) : (
                 <>

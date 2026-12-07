@@ -1,5 +1,10 @@
 export type JlptLevel = 'N5' | 'N4' | 'N3';
-export type TrackLevelFilter = 'ALL' | JlptLevel | 'CUSTOM' | `folder:${string}`;
+export type TrackLevelFilter =
+  | 'ALL'
+  | JlptLevel
+  | 'LEARNED'
+  | 'CUSTOM'
+  | `folder:${string}`;
 export type OrderMode = 'seq' | 'shuffle';
 export type TrackKey = 'grammar' | 'vocab' | 'kanji';
 export type ThemeMode = 'light' | 'dark';
@@ -95,4 +100,19 @@ export interface StudyState {
   todayDate: string;
   todayCount: number;
   tracks: Record<TrackKey, TrackProgress>;
+}
+
+export interface SyncSnapshot {
+  version: 1;
+  updatedAt: number;
+  state: StudyState;
+  customCards: CustomCardsBundle;
+  folders: CardFolder[];
+  gameStats: GameStats;
+}
+
+export interface CloudSyncConfig {
+  token: string;
+  gistId: string;
+  lastSyncedAt: number | null;
 }
