@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  CustomCardsBundle,
+  GameStats,
   GrammarItem,
   KanjiItem,
-  LevelFilter,
   OrderMode,
   StudyState,
   TrackKey,
+  TrackLevelFilter,
   VocabItem,
 } from '../types';
 
-const STORAGE_KEY = 'nikka_jlpt_state_v1';
+const STORAGE_KEY = 'nikka_jlpt_state_v2';
+const LEGACY_STORAGE_KEY = 'nikka_jlpt_state_v1';
+const CUSTOM_CARDS_KEY = 'nikka_custom_cards_v1';
+const GAME_STATS_KEY = 'nikka_game_stats_v1';
 
 function getLocalToday(): string {
   const d = new Date();
@@ -48,50 +53,148 @@ export function buildOrderedIndices(
 }
 
 const DEFAULT_STATE: StudyState = {
-  levelFilter: 'ALL',
   orderMode: 'seq',
   showFurigana: true,
-  theme: 'dark',
+  theme: 'light',
   todayDate: getLocalToday(),
   todayCount: 0,
   tracks: {
-    grammar: { index: 0, learnedIds: [], history: [], seed: 104729 },
-    vocab: { index: 0, learnedIds: [], history: [], seed: 224737 },
-    kanji: { index: 0, learnedIds: [], history: [], seed: 350377 },
+    grammar: {
+      levelFilter: 'ALL',
+      index: 0,
+      learnedIds: [],
+      history: [],
+      seed: 104729,
+    },
+    vocab: {
+      levelFilter: 'ALL',
+      index: 0,
+      learnedIds: [],
+      history: [],
+      seed: 224737,
+    },
+    kanji: {
+      levelFilter: 'ALL',
+      index: 0,
+      learnedIds: [],
+      history: [],
+      seed: 350377,
+    },
   },
 };
+
+const DEFAULT_CUSTOM_CARDS: CustomCardsBundle = {
+  grammar: [],
+  vocab: [],
+  kanji: [],
+};
+
+const DEFAULT_GAME_STATS: GameStats = {
+  bestMatchSec: { grammar: null, vocab: null, kanji: null },
+  quizPlayed: 0,
+  totalCorrect: 0,
+};
+
+const VALID_LEVELS: TrackLevelFilter[] = ['ALL', 'N5', 'N4', 'N3', 'CUSTOM'];
 
 function loadInitialState(): StudyState {
   const today = getLocalToday();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
-    const parsed = JSON.parse(raw) as Partial<StudyState>;
-    const merged: StudyState = {
-      levelFilter: parsed.levelFilter ?? 'ALL',
-      orderMode: parsed.orderMode ?? 'seq',
-      showFurigana: parsed.showFurigana ?? true,
-      theme: parsed.theme ?? 'dark',
-      todayDate: today,
-      todayCount: parsed.todayDate === today ? (parsed.todayCount ?? 0) : 0,
-      tracks: {
-        grammar: {
-          ...DEFAULT_STATE.tracks.grammar,
-          ...(parsed.tracks?.grammar ?? {}),
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StudyState>;
+      return {
+        orderMode: parsed.orderMode ?? 'seq',
+        showFurigana: parsed.showFurigana ?? true,
+        theme: parsed.theme === 'dark' ? 'dark' : 'light',
+        todayDate: today,
+        todayCount: parsed.todayDate === today ? (parsed.todayCount ?? 0) : 0,
+        tracks: {
+          grammar: {
+            ...DEFAULT_STATE.tracks.grammar,
+            ...(parsed.tracks?.grammar ?? {}),
+          },
+          vocab: {
+            ...DEFAULT_STATE.tracks.vocab,
+            ...(parsed.tracks?.vocab ?? {}),
+          },
+          kanji: {
+            ...DEFAULT_STATE.tracks.kanji,
+            ...(parsed.tracks?.kanji ?? {}),
+          },
         },
-        vocab: {
-          ...DEFAULT_STATE.tracks.vocab,
-          ...(parsed.tracks?.vocab ?? {}),
+      };
+    }
+
+    // Migrate learnedIds & indices from v1 while upgrading default theme to Mochi Sakura light
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      const lvl: TrackLevelFilter = VALID_LEVELS.includes(legacy.levelFilter)
+        ? legacy.levelFilter
+        : 'ALL';
+      return {
+        orderMode: legacy.orderMode ?? 'seq',
+        showFurigana: legacy.showFurigana ?? true,
+        theme: 'light',
+        todayDate: today,
+        todayCount: legacy.todayDate === today ? (legacy.todayCount ?? 0) : 0,
+        tracks: {
+          grammar: {
+            ...DEFAULT_STATE.tracks.grammar,
+            ...(legacy.tracks?.grammar ?? {}),
+            levelFilter: lvl,
+          },
+          vocab: {
+            ...DEFAULT_STATE.tracks.vocab,
+            ...(legacy.tracks?.vocab ?? {}),
+            levelFilter: lvl,
+          },
+          kanji: {
+            ...DEFAULT_STATE.tracks.kanji,
+            ...(legacy.tracks?.kanji ?? {}),
+            levelFilter: lvl,
+          },
         },
-        kanji: {
-          ...DEFAULT_STATE.tracks.kanji,
-          ...(parsed.tracks?.kanji ?? {}),
-        },
-      },
-    };
-    return merged;
+      };
+    }
+    return DEFAULT_STATE;
   } catch {
     return DEFAULT_STATE;
+  }
+}
+
+function loadCustomCards(): CustomCardsBundle {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CARDS_KEY);
+    if (!raw) return DEFAULT_CUSTOM_CARDS;
+    const parsed = JSON.parse(raw) as Partial<CustomCardsBundle>;
+    return {
+      grammar: Array.isArray(parsed.grammar) ? parsed.grammar : [],
+      vocab: Array.isArray(parsed.vocab) ? parsed.vocab : [],
+      kanji: Array.isArray(parsed.kanji) ? parsed.kanji : [],
+    };
+  } catch {
+    return DEFAULT_CUSTOM_CARDS;
+  }
+}
+
+function loadGameStats(): GameStats {
+  try {
+    const raw = localStorage.getItem(GAME_STATS_KEY);
+    if (!raw) return DEFAULT_GAME_STATS;
+    const parsed = JSON.parse(raw) as Partial<GameStats>;
+    return {
+      bestMatchSec: {
+        grammar: parsed.bestMatchSec?.grammar ?? null,
+        vocab: parsed.bestMatchSec?.vocab ?? null,
+        kanji: parsed.bestMatchSec?.kanji ?? null,
+      },
+      quizPlayed: parsed.quizPlayed ?? 0,
+      totalCorrect: parsed.totalCorrect ?? 0,
+    };
+  } catch {
+    return DEFAULT_GAME_STATS;
   }
 }
 
@@ -103,54 +206,102 @@ export interface DatasetBundle {
 
 export function useStudyStore(data: DatasetBundle | null) {
   const [state, setState] = useState<StudyState>(loadInitialState);
+  const [customCards, setCustomCards] = useState<CustomCardsBundle>(loadCustomCards);
+  const [gameStats, setGameStats] = useState<GameStats>(loadGameStats);
   const [initialOpenTrack, setInitialOpenTrack] = useState<TrackKey | null>(null);
   const [urlSynced, setUrlSynced] = useState(false);
 
-  // Persist to localStorage
+  // Persist core study state
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore quota issues
+      // Ignore quota errors
     }
   }, [state]);
+
+  // Persist custom cards
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(customCards));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [customCards]);
+
+  // Persist game stats
+  useEffect(() => {
+    try {
+      localStorage.setItem(GAME_STATS_KEY, JSON.stringify(gameStats));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [gameStats]);
 
   // Apply theme class to <html>
   useEffect(() => {
     const root = document.documentElement;
-    if (state.theme === 'light') {
-      root.classList.add('light');
+    if (state.theme === 'dark') {
+      root.classList.add('dark');
       document
         .querySelector('meta[name="theme-color"]')
-        ?.setAttribute('content', '#F5F6F8');
+        ?.setAttribute('content', '#131118');
     } else {
-      root.classList.remove('light');
+      root.classList.remove('dark');
       document
         .querySelector('meta[name="theme-color"]')
-        ?.setAttribute('content', '#0B0D10');
+        ?.setAttribute('content', '#FFF7FA');
     }
   }, [state.theme]);
 
-  // Build filtered pools
+  // Combined all items (custom cards first so user immediately sees newly added cards, then N5->N4->N3)
+  const allCombined = useMemo(() => {
+    return {
+      grammar: [...customCards.grammar, ...(data?.grammar ?? [])],
+      vocab: [...customCards.vocab, ...(data?.vocab ?? [])],
+      kanji: [...customCards.kanji, ...(data?.kanji ?? [])],
+    };
+  }, [data, customCards]);
+
+  // Build independent filtered pools per track
   const pools = useMemo(() => {
-    if (!data) {
-      return {
-        grammar: [] as GrammarItem[],
-        vocab: [] as VocabItem[],
-        kanji: [] as KanjiItem[],
-      };
-    }
-    const filterFn = <T extends { level: string }>(arr: T[]) =>
-      state.levelFilter === 'ALL'
-        ? arr
-        : arr.filter((x) => x.level === state.levelFilter);
+    const filterByLevel = <T extends { level: string; isCustom?: boolean }>(
+      customArr: T[],
+      baseArr: T[],
+      lvl: TrackLevelFilter
+    ): T[] => {
+      if (lvl === 'CUSTOM') return customArr;
+      if (lvl === 'ALL') return [...customArr, ...baseArr];
+      return [
+        ...customArr.filter((x) => x.level === lvl),
+        ...baseArr.filter((x) => x.level === lvl),
+      ];
+    };
 
     return {
-      grammar: filterFn(data.grammar),
-      vocab: filterFn(data.vocab),
-      kanji: filterFn(data.kanji),
+      grammar: filterByLevel(
+        customCards.grammar,
+        data?.grammar ?? [],
+        state.tracks.grammar.levelFilter
+      ),
+      vocab: filterByLevel(
+        customCards.vocab,
+        data?.vocab ?? [],
+        state.tracks.vocab.levelFilter
+      ),
+      kanji: filterByLevel(
+        customCards.kanji,
+        data?.kanji ?? [],
+        state.tracks.kanji.levelFilter
+      ),
     };
-  }, [data, state.levelFilter]);
+  }, [
+    data,
+    customCards,
+    state.tracks.grammar.levelFilter,
+    state.tracks.vocab.levelFilter,
+    state.tracks.kanji.levelFilter,
+  ]);
 
   // Build ordered index permutations for each track
   const orders = useMemo(() => {
@@ -188,7 +339,10 @@ export function useStudyStore(data: DatasetBundle | null) {
 
     const params = new URLSearchParams(window.location.search);
     const openParam = params.get('open') as TrackKey | null;
-    const lvlParam = params.get('lvl') as LevelFilter | null;
+    const lvlParam = params.get('lvl') as TrackLevelFilter | null;
+    const glvlParam = params.get('glvl') as TrackLevelFilter | null;
+    const vlvlParam = params.get('vlvl') as TrackLevelFilter | null;
+    const klvlParam = params.get('klvl') as TrackLevelFilter | null;
     const modeParam = params.get('mode') as OrderMode | null;
     const gParam = params.get('g');
     const vParam = params.get('v');
@@ -198,47 +352,65 @@ export function useStudyStore(data: DatasetBundle | null) {
     const ksParam = params.get('ks');
 
     const hasIncoming =
-      openParam || lvlParam || modeParam || gParam || vParam || kParam;
+      openParam ||
+      lvlParam ||
+      glvlParam ||
+      vlvlParam ||
+      klvlParam ||
+      modeParam ||
+      gParam ||
+      vParam ||
+      kParam;
     if (!hasIncoming) return;
 
     setState((prev) => {
       const next = { ...prev, tracks: { ...prev.tracks } };
-      if (lvlParam && ['ALL', 'N5', 'N4', 'N3'].includes(lvlParam)) {
-        next.levelFilter = lvlParam;
-      }
       if (modeParam && ['seq', 'shuffle'].includes(modeParam)) {
         next.orderMode = modeParam;
       }
-      if (gParam !== null && !Number.isNaN(Number(gParam))) {
-        next.tracks.grammar = {
-          ...next.tracks.grammar,
-          index: Math.max(0, Number(gParam)),
-          seed:
-            gsParam && !Number.isNaN(Number(gsParam))
-              ? Number(gsParam)
-              : next.tracks.grammar.seed,
-        };
-      }
-      if (vParam !== null && !Number.isNaN(Number(vParam))) {
-        next.tracks.vocab = {
-          ...next.tracks.vocab,
-          index: Math.max(0, Number(vParam)),
-          seed:
-            vsParam && !Number.isNaN(Number(vsParam))
-              ? Number(vsParam)
-              : next.tracks.vocab.seed,
-        };
-      }
-      if (kParam !== null && !Number.isNaN(Number(kParam))) {
-        next.tracks.kanji = {
-          ...next.tracks.kanji,
-          index: Math.max(0, Number(kParam)),
-          seed:
-            ksParam && !Number.isNaN(Number(ksParam))
-              ? Number(ksParam)
-              : next.tracks.kanji.seed,
-        };
-      }
+
+      const resolveLvl = (specific: TrackLevelFilter | null, cur: TrackLevelFilter) => {
+        if (specific && VALID_LEVELS.includes(specific)) return specific;
+        if (lvlParam && VALID_LEVELS.includes(lvlParam)) return lvlParam;
+        return cur;
+      };
+
+      next.tracks.grammar = {
+        ...next.tracks.grammar,
+        levelFilter: resolveLvl(glvlParam, next.tracks.grammar.levelFilter),
+        index:
+          gParam !== null && !Number.isNaN(Number(gParam))
+            ? Math.max(0, Number(gParam))
+            : next.tracks.grammar.index,
+        seed:
+          gsParam && !Number.isNaN(Number(gsParam))
+            ? Number(gsParam)
+            : next.tracks.grammar.seed,
+      };
+      next.tracks.vocab = {
+        ...next.tracks.vocab,
+        levelFilter: resolveLvl(vlvlParam, next.tracks.vocab.levelFilter),
+        index:
+          vParam !== null && !Number.isNaN(Number(vParam))
+            ? Math.max(0, Number(vParam))
+            : next.tracks.vocab.index,
+        seed:
+          vsParam && !Number.isNaN(Number(vsParam))
+            ? Number(vsParam)
+            : next.tracks.vocab.seed,
+      };
+      next.tracks.kanji = {
+        ...next.tracks.kanji,
+        levelFilter: resolveLvl(klvlParam, next.tracks.kanji.levelFilter),
+        index:
+          kParam !== null && !Number.isNaN(Number(kParam))
+            ? Math.max(0, Number(kParam))
+            : next.tracks.kanji.index,
+        seed:
+          ksParam && !Number.isNaN(Number(ksParam))
+            ? Number(ksParam)
+            : next.tracks.kanji.seed,
+      };
       return next;
     });
 
@@ -246,7 +418,6 @@ export function useStudyStore(data: DatasetBundle | null) {
       setInitialOpenTrack(openParam);
     }
 
-    // Clean query string without reloading
     window.history.replaceState({}, '', window.location.pathname);
   }, [data, urlSynced]);
 
@@ -350,17 +521,23 @@ export function useStudyStore(data: DatasetBundle | null) {
     [orders, pools]
   );
 
-  const setLevelFilter = useCallback((lvl: LevelFilter) => {
-    setState((prev) => ({
-      ...prev,
-      levelFilter: lvl,
-      tracks: {
-        grammar: { ...prev.tracks.grammar, index: 0, history: [] },
-        vocab: { ...prev.tracks.vocab, index: 0, history: [] },
-        kanji: { ...prev.tracks.kanji, index: 0, history: [] },
-      },
-    }));
-  }, []);
+  const setTrackLevelFilter = useCallback(
+    (track: TrackKey, lvl: TrackLevelFilter) => {
+      setState((prev) => ({
+        ...prev,
+        tracks: {
+          ...prev.tracks,
+          [track]: {
+            ...prev.tracks[track],
+            levelFilter: lvl,
+            index: 0,
+            history: [],
+          },
+        },
+      }));
+    },
+    []
+  );
 
   const toggleOrderMode = useCallback(() => {
     setState((prev) => {
@@ -401,33 +578,6 @@ export function useStudyStore(data: DatasetBundle | null) {
     });
   }, []);
 
-  const reshuffleAll = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      orderMode: 'shuffle',
-      tracks: {
-        grammar: {
-          ...prev.tracks.grammar,
-          index: 0,
-          history: [],
-          seed: Math.floor(Math.random() * 900000) + 100000,
-        },
-        vocab: {
-          ...prev.tracks.vocab,
-          index: 0,
-          history: [],
-          seed: Math.floor(Math.random() * 900000) + 100000,
-        },
-        kanji: {
-          ...prev.tracks.kanji,
-          index: 0,
-          history: [],
-          seed: Math.floor(Math.random() * 900000) + 100000,
-        },
-      },
-    }));
-  }, []);
-
   const toggleFurigana = useCallback(() => {
     setState((prev) => ({ ...prev, showFurigana: !prev.showFurigana }));
   }, []);
@@ -435,22 +585,116 @@ export function useStudyStore(data: DatasetBundle | null) {
   const toggleTheme = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      theme: prev.theme === 'dark' ? 'light' : 'dark',
+      theme: prev.theme === 'light' ? 'dark' : 'light',
     }));
   }, []);
 
-  const resetProgress = useCallback(() => {
+  // Custom cards CRUD
+  const addCustomCard = useCallback(
+    (
+      track: TrackKey,
+      card: Omit<GrammarItem, 'id'> | Omit<VocabItem, 'id'> | Omit<KanjiItem, 'id'>
+    ) => {
+      const id = `C-${track[0].toUpperCase()}-${Date.now()}`;
+      setCustomCards((prev) => ({
+        ...prev,
+        [track]: [{ ...card, id, isCustom: true }, ...prev[track]],
+      }));
+      // Jump that track to index 0 so user can see it if they switch to CUSTOM or ALL
+      setState((prev) => ({
+        ...prev,
+        tracks: {
+          ...prev.tracks,
+          [track]: {
+            ...prev.tracks[track],
+            index: 0,
+            history: [],
+          },
+        },
+      }));
+      return id;
+    },
+    []
+  );
+
+  const updateCustomCard = useCallback(
+    (track: TrackKey, updated: GrammarItem | VocabItem | KanjiItem) => {
+      setCustomCards((prev) => ({
+        ...prev,
+        [track]: prev[track].map((x) =>
+          x.id === updated.id ? { ...updated, isCustom: true } : x
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteCustomCard = useCallback((track: TrackKey, id: string) => {
+    setCustomCards((prev) => ({
+      ...prev,
+      [track]: prev[track].filter((x) => x.id !== id),
+    }));
     setState((prev) => ({
-      ...DEFAULT_STATE,
-      theme: prev.theme,
-      todayDate: getLocalToday(),
+      ...prev,
+      tracks: {
+        ...prev.tracks,
+        [track]: {
+          ...prev.tracks[track],
+          index: 0,
+          learnedIds: prev.tracks[track].learnedIds.filter((lid) => lid !== id),
+        },
+      },
+    }));
+  }, []);
+
+  const importCustomCards = useCallback((bundle: CustomCardsBundle) => {
+    setCustomCards((prev) => {
+      const mergeUnique = <T extends { id: string }>(cur: T[], incoming: T[]) => {
+        const existing = new Set(cur.map((x) => x.id));
+        const filtered = (incoming || [])
+          .filter((x) => x && x.id && !existing.has(x.id))
+          .map((x) => ({ ...x, isCustom: true }));
+        return [...filtered, ...cur];
+      };
+      return {
+        grammar: mergeUnique(prev.grammar, bundle.grammar ?? []),
+        vocab: mergeUnique(prev.vocab, bundle.vocab ?? []),
+        kanji: mergeUnique(prev.kanji, bundle.kanji ?? []),
+      };
+    });
+  }, []);
+
+  const recordMatchBest = useCallback((track: TrackKey, seconds: number) => {
+    setGameStats((prev) => {
+      const oldBest = prev.bestMatchSec[track];
+      const nextBest =
+        oldBest === null || seconds < oldBest ? seconds : oldBest;
+      return {
+        ...prev,
+        bestMatchSec: {
+          ...prev.bestMatchSec,
+          [track]: nextBest,
+        },
+      };
+    });
+  }, []);
+
+  const recordQuizResult = useCallback((correct: number) => {
+    setGameStats((prev) => ({
+      ...prev,
+      quizPlayed: prev.quizPlayed + 1,
+      totalCorrect: prev.totalCorrect + correct,
     }));
   }, []);
 
   const buildScriptableSyncUrl = useCallback(() => {
+    const mapWidgetLvl = (l: TrackLevelFilter) =>
+      l === 'CUSTOM' ? 'ALL' : l;
     const q = new URLSearchParams({
       sync: '1',
-      lvl: state.levelFilter,
+      glvl: mapWidgetLvl(state.tracks.grammar.levelFilter),
+      vlvl: mapWidgetLvl(state.tracks.vocab.levelFilter),
+      klvl: mapWidgetLvl(state.tracks.kanji.levelFilter),
       mode: state.orderMode,
       g: String(state.tracks.grammar.index),
       v: String(state.tracks.vocab.index),
@@ -465,6 +709,9 @@ export function useStudyStore(data: DatasetBundle | null) {
 
   return {
     state,
+    customCards,
+    gameStats,
+    allCombined,
     pools,
     currentItems,
     initialOpenTrack,
@@ -472,12 +719,16 @@ export function useStudyStore(data: DatasetBundle | null) {
     advanceTrack,
     prevTrack,
     jumpToItem,
-    setLevelFilter,
+    setTrackLevelFilter,
     toggleOrderMode,
-    reshuffleAll,
     toggleFurigana,
     toggleTheme,
-    resetProgress,
+    addCustomCard,
+    updateCustomCard,
+    deleteCustomCard,
+    importCustomCards,
+    recordMatchBest,
+    recordQuizResult,
     buildScriptableSyncUrl,
   };
 }

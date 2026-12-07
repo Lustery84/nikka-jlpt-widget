@@ -11,29 +11,45 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Plus,
+  Sparkle,
   SpeakerHigh,
 } from '@phosphor-icons/react';
-import type { TrackKey } from '../types';
+import type { TrackKey, TrackLevelFilter } from '../types';
 
 interface SwipeBarProps {
   track: TrackKey;
   label: string;
   itemId: string;
-  level: string;
+  itemLevel: string;
+  isCustomItem?: boolean;
+  levelFilter: TrackLevelFilter;
+  customCount: number;
   position: number;
   total: number;
   learnedCount: number;
   isLearned: boolean;
+  onChangeLevel: (lvl: TrackLevelFilter) => void;
   onNext: () => void;
   onPrev: () => void;
   onOpenDetail: () => void;
+  onOpenAdd: () => void;
   onSpeak?: () => void;
   isSpeaking?: boolean;
+  isEmpty?: boolean;
   children: React.ReactNode;
 }
 
-const SWIPE_THRESHOLD = 68;
-const VELOCITY_THRESHOLD = 380;
+const SWIPE_THRESHOLD = 66;
+const VELOCITY_THRESHOLD = 360;
+
+const BAR_LEVELS: { key: TrackLevelFilter; label: string }[] = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'N5', label: 'N5' },
+  { key: 'N4', label: 'N4' },
+  { key: 'N3', label: 'N3' },
+  { key: 'CUSTOM', label: 'Của tôi' },
+];
 
 interface SwipeBarCardProps extends Omit<SwipeBarProps, 'track'> {
   cueX: MotionValue<number>;
@@ -41,20 +57,25 @@ interface SwipeBarCardProps extends Omit<SwipeBarProps, 'track'> {
 
 function SwipeBarCard({
   label,
-  level,
+  itemLevel,
+  isCustomItem,
+  levelFilter,
+  customCount,
   position,
   total,
   learnedCount,
   isLearned,
+  onChangeLevel,
   onNext,
   onPrev,
   onOpenDetail,
+  onOpenAdd,
   onSpeak,
   isSpeaking,
+  isEmpty,
   cueX,
   children,
 }: SwipeBarCardProps) {
-  // Isolated per-card MotionValue so exit animations never leak x-offset to the next card
   const x = useMotionValue(0);
   const draggingRef = useRef(false);
   const cardRotate = useTransform(x, [-160, 0, 160], [-1.5, 0, 1.5]);
@@ -69,7 +90,7 @@ function SwipeBarCard({
     _: MouseEvent | TouchEvent | PointerEvent,
     info: PanInfo
   ) => {
-    if (draggingRef.current) {
+    if (draggingRef.current && !isEmpty) {
       cueX.set(info.offset.x);
     }
   };
@@ -79,22 +100,22 @@ function SwipeBarCard({
     info: PanInfo
   ) => {
     cueX.set(0);
-    const offset = info.offset.x;
-    const velocity = info.velocity.x;
-
-    if (offset < -SWIPE_THRESHOLD || velocity < -VELOCITY_THRESHOLD) {
-      onNext();
-    } else if (offset > SWIPE_THRESHOLD || velocity > VELOCITY_THRESHOLD) {
-      onPrev();
+    if (!isEmpty) {
+      const offset = info.offset.x;
+      const velocity = info.velocity.x;
+      if (offset < -SWIPE_THRESHOLD || velocity < -VELOCITY_THRESHOLD) {
+        onNext();
+      } else if (offset > SWIPE_THRESHOLD || velocity > VELOCITY_THRESHOLD) {
+        onPrev();
+      }
     }
-
     setTimeout(() => {
       draggingRef.current = false;
     }, 80);
   };
 
   const handleCardClick = () => {
-    if (draggingRef.current) return;
+    if (draggingRef.current || isEmpty) return;
     onOpenDetail();
   };
 
@@ -110,42 +131,56 @@ function SwipeBarCard({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.14 }}
-      drag="x"
+      drag={isEmpty ? false : 'x'}
       dragConstraints={{ left: 0, right: 0 }}
       dragElastic={0.45}
       onDragStart={handleDragStart}
       onDrag={handleDrag}
       onDragEnd={handleDragEnd}
-      className="relative z-10 cursor-grab touch-pan-y rounded-2xl active:cursor-grabbing"
+      className="relative z-10 cursor-grab touch-pan-y rounded-[22px] active:cursor-grabbing"
     >
-      {/* Left Hanko accent stripe */}
+      {/* Cute rounded sakura side pill stripe */}
       <span
-        className="absolute inset-y-3 left-0 w-[3.5px] rounded-r-full"
+        className="absolute inset-y-3.5 left-0 w-1 rounded-r-full"
         style={{ backgroundColor: 'var(--accent)' }}
       />
 
-      <div className="flex flex-col px-4 pt-3 pb-2.5 pl-5">
-        {/* Top metadata row */}
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col px-4 pt-2.5 pb-2.5 pl-5">
+        {/* Top Row: Track Name + Level/Custom Badges + Counter + Speak */}
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             <span
-              className="text-[11px] font-bold uppercase tracking-[0.1em]"
-              style={{ color: 'var(--text-secondary)' }}
+              className="text-xs font-extrabold tracking-tight"
+              style={{ color: 'var(--text-primary)' }}
             >
               {label}
             </span>
-            <span
-              className="rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-              style={{
-                backgroundColor: 'var(--accent-soft)',
-                color: 'var(--accent)',
-              }}
-            >
-              {level}
-            </span>
-            {isLearned && (
+            {!isEmpty && (
               <span
-                className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+                className="rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+              >
+                {itemLevel}
+              </span>
+            )}
+            {isCustomItem && (
+              <span
+                className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  backgroundColor: 'var(--mint-soft)',
+                  color: 'var(--mint)',
+                }}
+              >
+                <Sparkle size={10} weight="fill" />
+                Tự tạo
+              </span>
+            )}
+            {!isEmpty && isLearned && !isCustomItem && (
+              <span
+                className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10px] font-bold"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
                   color: 'var(--text-secondary)',
@@ -159,12 +194,12 @@ function SwipeBarCard({
 
           <div className="flex items-center gap-1.5">
             <span
-              className="font-mono text-[11px] tabular-nums"
+              className="font-mono text-[11px] font-semibold tabular-nums"
               style={{ color: 'var(--text-muted)' }}
             >
               {position}/{total}
             </span>
-            {onSpeak && (
+            {!isEmpty && onSpeak && (
               <button
                 type="button"
                 aria-label="Phát âm"
@@ -173,7 +208,7 @@ function SwipeBarCard({
                   e.stopPropagation();
                   onSpeak();
                 }}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border transition-transform active:scale-95"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border transition-transform active:scale-90"
                 style={{
                   backgroundColor: isSpeaking
                     ? 'var(--accent)'
@@ -181,39 +216,99 @@ function SwipeBarCard({
                   borderColor: isSpeaking
                     ? 'var(--accent)'
                     : 'var(--border-hairline)',
-                  color: isSpeaking ? '#FFFFFF' : 'var(--text-primary)',
+                  color: isSpeaking ? '#FFFFFF' : 'var(--accent)',
                 }}
               >
-                <SpeakerHigh size={14} weight="bold" />
+                <SpeakerHigh size={14} weight="duotone" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Clickable body for detail view */}
+        {/* Independent Per-Bar Level Picker */}
         <div
-          role="button"
-          tabIndex={0}
-          onClick={handleCardClick}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onOpenDetail();
-            }
-          }}
-          className="min-h-[60px] cursor-pointer outline-none"
+          className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5"
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          {children}
+          {BAR_LEVELS.map((opt) => {
+            const active = levelFilter === opt.key;
+            const suffix =
+              opt.key === 'CUSTOM' && customCount > 0 ? ` (${customCount})` : '';
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChangeLevel(opt.key);
+                }}
+                className="shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold transition-all active:scale-95"
+                style={{
+                  backgroundColor: active ? 'var(--accent)' : 'var(--bg-elevated)',
+                  color: active ? '#FFFFFF' : 'var(--text-secondary)',
+                }}
+              >
+                {opt.label}
+                {suffix}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Bottom bar: subtle progress + independent Prev / Next buttons */}
+        {/* Card Content or Cute Empty State */}
+        {isEmpty ? (
+          <div
+            className="flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-hairline)',
+            }}
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-bold">Chưa có thẻ {label.toLowerCase()} tự tạo</p>
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                Thêm thẻ riêng của bạn để học & chơi game Quizlet!
+              </p>
+            </div>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenAdd();
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-white transition-transform active:scale-95"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              <Plus size={13} weight="bold" />
+              <span>Thêm</span>
+            </button>
+          </div>
+        ) : (
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={handleCardClick}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenDetail();
+              }
+            }}
+            className="min-h-[54px] cursor-pointer outline-none"
+          >
+            {children}
+          </div>
+        )}
+
+        {/* Bottom Progress + Prev / Next-Learned Buttons */}
         <div
-          className="mt-2.5 flex items-center justify-between gap-3 border-t pt-1.5"
+          className="mt-2 flex items-center justify-between gap-3 border-t pt-2"
           style={{ borderColor: 'var(--border-hairline)' }}
         >
           <div className="flex flex-1 items-center gap-2">
             <div
-              className="h-1 flex-1 overflow-hidden rounded-full"
+              className="h-1.5 flex-1 overflow-hidden rounded-full"
               style={{ backgroundColor: 'var(--bg-elevated)' }}
             >
               <div
@@ -225,7 +320,7 @@ function SwipeBarCard({
               />
             </div>
             <span
-              className="font-mono text-[10px] tabular-nums"
+              className="font-mono text-[10px] font-bold tabular-nums"
               style={{ color: 'var(--text-muted)' }}
             >
               {progressPct}%
@@ -239,11 +334,12 @@ function SwipeBarCard({
             <button
               type="button"
               aria-label={`${label} trước`}
+              disabled={isEmpty}
               onClick={(e) => {
                 e.stopPropagation();
                 onPrev();
               }}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full border transition-transform active:scale-95"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full border transition-transform active:scale-90 disabled:opacity-40"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-hairline)',
@@ -254,11 +350,12 @@ function SwipeBarCard({
             </button>
             <button
               type="button"
+              disabled={isEmpty}
               onClick={(e) => {
                 e.stopPropagation();
                 onNext();
               }}
-              className="inline-flex h-7 items-center gap-1 rounded-full px-3 text-xs font-semibold text-white transition-transform active:scale-95"
+              className="inline-flex h-7 items-center gap-1 rounded-full px-3 text-xs font-bold text-white transition-transform active:scale-95 disabled:opacity-40"
               style={{ backgroundColor: 'var(--accent)' }}
             >
               <span>Học xong</span>
@@ -279,16 +376,15 @@ export function SwipeBar(props: SwipeBarProps) {
   return (
     <section
       aria-label={props.label}
-      className="relative overflow-hidden rounded-2xl border select-none"
+      className="relative overflow-hidden rounded-[22px] border select-none"
       style={{
         backgroundColor: 'var(--bg-elevated)',
         borderColor: 'var(--border-hairline)',
       }}
     >
-      {/* Background reveal layers when dragging */}
       <motion.div
         style={{ opacity: leftCueOpacity }}
-        className="pointer-events-none absolute inset-y-0 right-0 flex items-center gap-1.5 pr-4 text-xs font-semibold tracking-tight text-white"
+        className="pointer-events-none absolute inset-y-0 right-0 flex items-center gap-1.5 pr-4 text-xs font-bold text-white"
       >
         <span
           className="inline-flex items-center gap-1.5 rounded-full px-3 py-1"
@@ -301,7 +397,7 @@ export function SwipeBar(props: SwipeBarProps) {
 
       <motion.div
         style={{ opacity: rightCueOpacity }}
-        className="pointer-events-none absolute inset-y-0 left-0 flex items-center gap-1.5 pl-4 text-xs font-semibold tracking-tight"
+        className="pointer-events-none absolute inset-y-0 left-0 flex items-center gap-1.5 pl-4 text-xs font-bold"
       >
         <span
           className="inline-flex items-center gap-1 rounded-full border px-3 py-1"
@@ -317,7 +413,7 @@ export function SwipeBar(props: SwipeBarProps) {
       </motion.div>
 
       <AnimatePresence mode="wait" initial={false}>
-        <SwipeBarCard key={props.itemId} {...props} cueX={cueX} />
+        <SwipeBarCard key={`${props.itemId}-${props.levelFilter}`} {...props} cueX={cueX} />
       </AnimatePresence>
     </section>
   );

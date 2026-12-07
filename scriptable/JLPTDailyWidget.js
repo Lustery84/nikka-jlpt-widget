@@ -1,10 +1,11 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
-// icon-color: red; icon-glyph: book-open;
+// icon-color: pink; icon-glyph: book-open;
 
 /**
  * Nikka — JLPT N5-N3 Daily 3-Bar Home Screen Widget for iOS (Scriptable)
  * Script name in Scriptable MUST be: JLPTDailyWidget
+ * Supports independent level filters (glvl, vlvl, klvl) per bar!
  */
 
 const SCRIPT_NAME = "JLPTDailyWidget";
@@ -62,13 +63,14 @@ function getLocalToday() {
 }
 
 function getFileManager() {
-  // Always use local storage so iOS WidgetKit extension reads instantaneously without iCloud timeouts
   return FileManager.local();
 }
 
 function defaultState() {
   return {
-    lvl: "ALL",
+    glvl: "ALL",
+    vlvl: "ALL",
+    klvl: "ALL",
     mode: "seq",
     todayDate: getLocalToday(),
     todayCount: 0,
@@ -96,8 +98,12 @@ function loadState(fm, dir) {
   const today = getLocalToday();
   const base = defaultState();
   if (!saved) return base;
+  const valid = (v, fb) => (["ALL", "N5", "N4", "N3"].includes(v) ? v : fb);
+  const fallbackLvl = valid(saved.lvl, "ALL");
   return {
-    lvl: ["ALL", "N5", "N4", "N3"].includes(saved.lvl) ? saved.lvl : "ALL",
+    glvl: valid(saved.glvl, fallbackLvl),
+    vlvl: valid(saved.vlvl, fallbackLvl),
+    klvl: valid(saved.klvl, fallbackLvl),
     mode: ["seq", "shuffle"].includes(saved.mode) ? saved.mode : "seq",
     todayDate: today,
     todayCount: saved.todayDate === today ? (Number(saved.todayCount) || 0) : 0,
@@ -158,9 +164,9 @@ function pickItem(pool, mode, idx, seed) {
 
 function computeViewSnapshot(pack, state) {
   if (!pack) return null;
-  const gPick = pickItem(filterPool(pack.g, state.lvl), state.mode, state.g, state.gs);
-  const vPick = pickItem(filterPool(pack.v, state.lvl), state.mode, state.v, state.vs);
-  const kPick = pickItem(filterPool(pack.k, state.lvl), state.mode, state.k, state.ks);
+  const gPick = pickItem(filterPool(pack.g, state.glvl), state.mode, state.g, state.gs);
+  const vPick = pickItem(filterPool(pack.v, state.vlvl), state.mode, state.v, state.vs);
+  const kPick = pickItem(filterPool(pack.k, state.klvl), state.mode, state.k, state.ks);
 
   const g = gPick ? gPick.item : null;
   const v = vPick ? vPick.item : null;
@@ -206,7 +212,9 @@ function buildAppOpenUrl(openTrack, state) {
   }
   const qs = [
     `open=${encodeURIComponent(openTrack)}`,
-    `lvl=${encodeURIComponent(state.lvl)}`,
+    `glvl=${encodeURIComponent(state.glvl)}`,
+    `vlvl=${encodeURIComponent(state.vlvl)}`,
+    `klvl=${encodeURIComponent(state.klvl)}`,
     `mode=${encodeURIComponent(state.mode)}`,
     `g=${state.g}`,
     `v=${state.v}`,
@@ -239,19 +247,18 @@ function addBar(parent, opts) {
   const row = parent.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
-  row.backgroundColor = new Color("#161A22");
-  row.cornerRadius = 12;
+  row.backgroundColor = new Color("#1D1924");
+  row.cornerRadius = 14;
   row.setPadding(compact ? 6 : 9, 10, compact ? 6 : 9, 8);
 
-  // Left Hanko vermilion accent bar (integer dimensions for WidgetKit)
+  // Left Sakura Berry accent bar
   const tick = row.addStack();
   tick.size = new Size(4, compact ? 28 : 38);
-  tick.backgroundColor = new Color("#E03E2D");
+  tick.backgroundColor = new Color("#F26493");
   tick.cornerRadius = 2;
 
   row.addSpacer(8);
 
-  // Middle tappable content -> opens detail in Web App
   const content = row.addStack();
   content.layoutVertically();
   content.url = buildAppOpenUrl(track, state);
@@ -262,43 +269,42 @@ function addBar(parent, opts) {
 
   const lbl = metaRow.addText(String(label || "").toUpperCase());
   lbl.font = Font.boldSystemFont(9);
-  lbl.textColor = new Color("#98A2B3");
+  lbl.textColor = new Color("#B8A3B1");
 
   metaRow.addSpacer(5);
 
   const lvBadge = metaRow.addText(String(level || ""));
   lvBadge.font = monoFont(9, true);
-  lvBadge.textColor = new Color("#E03E2D");
+  lvBadge.textColor = new Color("#F26493");
 
   metaRow.addSpacer(5);
 
   const cnt = metaRow.addText(`${pos}/${total}`);
   cnt.font = monoFont(9, false);
-  cnt.textColor = new Color("#667085");
+  cnt.textColor = new Color("#826E7C");
 
   content.addSpacer(compact ? 1 : 2);
 
   const mainTxt = content.addText(String(primary || ""));
   mainTxt.font = Font.boldSystemFont(compact ? 13 : 15);
-  mainTxt.textColor = new Color("#F3F5F8");
+  mainTxt.textColor = new Color("#FDF7FA");
   mainTxt.lineLimit = 1;
 
   if (!compact && secondary) {
     content.addSpacer(1);
     const subTxt = content.addText(String(secondary));
     subTxt.font = Font.systemFont(11);
-    subTxt.textColor = new Color("#98A2B3");
+    subTxt.textColor = new Color("#B8A3B1");
     subTxt.lineLimit = 1;
   }
 
   row.addSpacer();
 
-  // Right independent advance button -> advances ONLY this bar
   const btn = row.addStack();
   btn.layoutHorizontally();
   btn.centerAlignContent();
-  btn.backgroundColor = new Color("#E03E2D");
-  btn.cornerRadius = 9;
+  btn.backgroundColor = new Color("#F26493");
+  btn.cornerRadius = 10;
   btn.setPadding(compact ? 5 : 7, compact ? 8 : 10, compact ? 5 : 7, compact ? 8 : 10);
   btn.url = buildNextUrl(track);
 
@@ -309,7 +315,7 @@ function addBar(parent, opts) {
 
 function buildWidgetFromView(view, familyOverride) {
   const widget = new ListWidget();
-  widget.backgroundColor = new Color("#0B0D10");
+  widget.backgroundColor = new Color("#131118");
   const family = familyOverride || config.widgetFamily || "large";
   const isMedium = family === "medium";
   const isSmall = family === "small";
@@ -324,16 +330,16 @@ function buildWidgetFromView(view, familyOverride) {
       "Mở app Scriptable → bấm chạy JLPTDailyWidget (nút ▶) 1 lần để tải dữ liệu N5–N3."
     );
     sub.font = Font.systemFont(11);
-    sub.textColor = new Color("#98A2B3");
+    sub.textColor = new Color("#B8A3B1");
     return widget;
   }
 
   const state = view.state || defaultState();
 
   if (isSmall) {
-    const h = widget.addText(`日課 · ${state.lvl === "ALL" ? "N5-N3" : state.lvl}`);
+    const h = widget.addText(`日課 NIKKA`);
     h.font = Font.boldSystemFont(11);
-    h.textColor = new Color("#E03E2D");
+    h.textColor = new Color("#F26493");
     widget.addSpacer(6);
     if (view.g) {
       const t1 = widget.addText(`NP: ${view.g.primary}`);
@@ -365,21 +371,21 @@ function buildWidgetFromView(view, familyOverride) {
 
     const brand = hdr.addText("日課 NIKKA");
     brand.font = Font.boldSystemFont(11);
-    brand.textColor = new Color("#F3F5F8");
+    brand.textColor = new Color("#FDF7FA");
 
     hdr.addSpacer(6);
 
     const lvlTag = hdr.addText(
-      `${state.lvl === "ALL" ? "N5→N3" : state.lvl} · ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"}`
+      `${state.glvl}/${state.vlvl}/${state.klvl} · ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"}`
     );
     lvlTag.font = Font.mediumSystemFont(10);
-    lvlTag.textColor = new Color("#98A2B3");
+    lvlTag.textColor = new Color("#B8A3B1");
 
     hdr.addSpacer();
 
     const todayTag = hdr.addText(`Hôm nay ${state.todayCount}`);
     todayTag.font = monoFont(10, true);
-    todayTag.textColor = new Color("#E03E2D");
+    todayTag.textColor = new Color("#F26493");
 
     widget.addSpacer(8);
   }
@@ -423,11 +429,11 @@ function buildWidgetFromView(view, familyOverride) {
 
 function buildErrorWidget(err) {
   const w = new ListWidget();
-  w.backgroundColor = new Color("#0B0D10");
+  w.backgroundColor = new Color("#131118");
   w.setPadding(12, 12, 12, 12);
   const t = w.addText("Lỗi Widget Nikka");
   t.font = Font.boldSystemFont(13);
-  t.textColor = new Color("#E03E2D");
+  t.textColor = new Color("#F26493");
   w.addSpacer(4);
   const m = w.addText(String(err && err.message ? err.message : err));
   m.font = Font.systemFont(11);
@@ -445,8 +451,6 @@ async function run() {
 
     const qp = args.queryParameters || {};
 
-    // FAST PATH for Home Screen Widget background refresh:
-    // Read tiny ~500-byte snapshot so iOS WidgetKit renders instantaneously (<1MB RAM)
     if (config.runsInWidget && !qp.next && qp.sync !== "1") {
       const cachedView = readJsonLocal(fm, fm.joinPath(dir, VIEW_FILE));
       if (cachedView) {
@@ -460,9 +464,17 @@ async function run() {
     const state = loadState(fm, dir);
     const pack = await ensurePack(fm, dir, false);
 
-    // Handle URL sync from Web App
     if (qp.sync === "1") {
-      if (["ALL", "N5", "N4", "N3"].includes(qp.lvl)) state.lvl = qp.lvl;
+      const valid = (v, fb) => (["ALL", "N5", "N4", "N3"].includes(v) ? v : fb);
+      if (qp.lvl) {
+        state.glvl = valid(qp.lvl, state.glvl);
+        state.vlvl = valid(qp.lvl, state.vlvl);
+        state.klvl = valid(qp.lvl, state.klvl);
+      }
+      state.glvl = valid(qp.glvl, state.glvl);
+      state.vlvl = valid(qp.vlvl, state.vlvl);
+      state.klvl = valid(qp.klvl, state.klvl);
+
       if (["seq", "shuffle"].includes(qp.mode)) state.mode = qp.mode;
       if (qp.g !== undefined) state.g = Math.max(0, Number(qp.g) || 0);
       if (qp.v !== undefined) state.v = Math.max(0, Number(qp.v) || 0);
@@ -480,7 +492,7 @@ async function run() {
       if (!config.runsInWidget) {
         const a = new Alert();
         a.title = "Đã đồng bộ Widget Nikka";
-        a.message = "Cả 3 thanh trên màn hình chính đã cập nhật đúng vị trí từ Web App.";
+        a.message = `Ngữ pháp (${state.glvl}) · Từ vựng (${state.vlvl}) · Kanji (${state.klvl}) đã đồng bộ.`;
         a.addAction("Xem trước Widget");
         a.addCancelAction("Xong");
         const res = await a.presentAlert();
@@ -490,16 +502,15 @@ async function run() {
       return;
     }
 
-    // Handle independent per-bar advance from Home Screen widget tap
     if (qp.next && ["grammar", "vocab", "kanji"].includes(qp.next) && pack) {
       if (qp.next === "grammar") {
-        const len = filterPool(pack.g, state.lvl).length || 1;
+        const len = filterPool(pack.g, state.glvl).length || 1;
         state.g = (state.g + 1) % len;
       } else if (qp.next === "vocab") {
-        const len = filterPool(pack.v, state.lvl).length || 1;
+        const len = filterPool(pack.v, state.vlvl).length || 1;
         state.v = (state.v + 1) % len;
       } else if (qp.next === "kanji") {
-        const len = filterPool(pack.k, state.lvl).length || 1;
+        const len = filterPool(pack.k, state.klvl).length || 1;
         state.k = (state.k + 1) % len;
       }
       state.todayCount += 1;
@@ -521,39 +532,56 @@ async function run() {
     const widget = buildWidgetFromView(view);
     Script.setWidget(widget);
 
-    // Interactive control menu when user opens Scriptable directly
     if (!config.runsInWidget) {
       const menu = new Alert();
       menu.title = "Nikka JLPT Widget";
       menu.message = pack
-        ? `Dữ liệu đã sẵn sàng: ${pack.g.length} ngữ pháp · ${pack.v.length} từ vựng · ${pack.k.length} Kanji\nChế độ: ${state.lvl} · ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"}`
-        : "Chưa tải được dữ liệu widget-pack.json. Hãy kiểm tra mạng và bấm 'Tải lại dữ liệu'.";
+        ? `Ngữ pháp: ${state.glvl} · Từ vựng: ${state.vlvl} · Kanji: ${state.klvl}\nThứ tự: ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"}`
+        : "Chưa tải được dữ liệu widget-pack.json. Bấm 'Tải lại dữ liệu'.";
 
-      menu.addAction("Xem trước Widget Lớn (khuyên dùng)");
+      menu.addAction("Xem trước Widget Lớn");
       menu.addAction("Xem trước Widget Vừa");
-      menu.addAction(`Đổi cấp độ (hiện: ${state.lvl})`);
+      menu.addAction(`Cấp Ngữ pháp (hiện: ${state.glvl})`);
+      menu.addAction(`Cấp Từ vựng (hiện: ${state.vlvl})`);
+      menu.addAction(`Cấp Kanji (hiện: ${state.klvl})`);
       menu.addAction(`Đổi thứ tự (hiện: ${state.mode === "shuffle" ? "Ngẫu nhiên" : "Tuần tự"})`);
       menu.addAction("Tải lại dữ liệu từ Web App");
       menu.addCancelAction("Đóng");
 
+      const lvls = ["ALL", "N5", "N4", "N3"];
       const idx = await menu.presentSheet();
       if (idx === 0) {
         await widget.presentLarge();
       } else if (idx === 1) {
         await buildWidgetFromView(view, "medium").presentMedium();
       } else if (idx === 2) {
-        const lvls = ["ALL", "N5", "N4", "N3"];
-        state.lvl = lvls[(lvls.indexOf(state.lvl) + 1) % lvls.length];
+        state.glvl = lvls[(lvls.indexOf(state.glvl) + 1) % lvls.length];
         state.g = 0;
+        saveState(fm, dir, state);
+        view = computeViewSnapshot(pack, state);
+        saveViewSnapshot(fm, dir, view);
+        const r = buildWidgetFromView(view);
+        Script.setWidget(r);
+        await r.presentLarge();
+      } else if (idx === 3) {
+        state.vlvl = lvls[(lvls.indexOf(state.vlvl) + 1) % lvls.length];
         state.v = 0;
+        saveState(fm, dir, state);
+        view = computeViewSnapshot(pack, state);
+        saveViewSnapshot(fm, dir, view);
+        const r = buildWidgetFromView(view);
+        Script.setWidget(r);
+        await r.presentLarge();
+      } else if (idx === 4) {
+        state.klvl = lvls[(lvls.indexOf(state.klvl) + 1) % lvls.length];
         state.k = 0;
         saveState(fm, dir, state);
         view = computeViewSnapshot(pack, state);
         saveViewSnapshot(fm, dir, view);
-        const refreshed = buildWidgetFromView(view);
-        Script.setWidget(refreshed);
-        await refreshed.presentLarge();
-      } else if (idx === 3) {
+        const r = buildWidgetFromView(view);
+        Script.setWidget(r);
+        await r.presentLarge();
+      } else if (idx === 5) {
         state.mode = state.mode === "seq" ? "shuffle" : "seq";
         if (state.mode === "shuffle") {
           state.gs = Math.floor(Math.random() * 900000) + 100000;
@@ -566,16 +594,16 @@ async function run() {
         saveState(fm, dir, state);
         view = computeViewSnapshot(pack, state);
         saveViewSnapshot(fm, dir, view);
-        const refreshed = buildWidgetFromView(view);
-        Script.setWidget(refreshed);
-        await refreshed.presentLarge();
-      } else if (idx === 4) {
+        const r = buildWidgetFromView(view);
+        Script.setWidget(r);
+        await r.presentLarge();
+      } else if (idx === 6) {
         const updated = await ensurePack(fm, dir, true);
         view = computeViewSnapshot(updated, state);
         saveViewSnapshot(fm, dir, view);
-        const refreshed = buildWidgetFromView(view);
-        Script.setWidget(refreshed);
-        await refreshed.presentLarge();
+        const r = buildWidgetFromView(view);
+        Script.setWidget(r);
+        await r.presentLarge();
       }
     }
 

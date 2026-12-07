@@ -1,9 +1,10 @@
-const CACHE_NAME = 'nikka-jlpt-v2';
+const CACHE_NAME = 'nikka-jlpt-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './icon.svg',
+  './mascot.png',
   './data/grammar.json',
   './data/vocab.json',
   './data/kanji.json',
@@ -25,7 +26,6 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-first with cache fallback so updates arrive immediately while still working offline
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;

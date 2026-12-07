@@ -1,8 +1,9 @@
 export type JlptLevel = 'N5' | 'N4' | 'N3';
-export type LevelFilter = 'ALL' | JlptLevel;
+export type TrackLevelFilter = 'ALL' | JlptLevel | 'CUSTOM';
 export type OrderMode = 'seq' | 'shuffle';
 export type TrackKey = 'grammar' | 'vocab' | 'kanji';
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'light' | 'dark';
+export type AppTab = 'study' | 'games' | 'create';
 
 export interface GrammarExample {
   jp: string;
@@ -21,6 +22,7 @@ export interface GrammarItem {
   examples: GrammarExample[];
   tags: string[];
   url: string;
+  isCustom?: boolean;
 }
 
 export interface VocabExample {
@@ -40,6 +42,7 @@ export interface VocabItem {
   hanviet: string;
   audio: string | null;
   examples: VocabExample[];
+  isCustom?: boolean;
 }
 
 export interface KanjiItem {
@@ -50,9 +53,23 @@ export interface KanjiItem {
   on: string;
   kun: string;
   meaning: string;
+  isCustom?: boolean;
+}
+
+export interface CustomCardsBundle {
+  grammar: GrammarItem[];
+  vocab: VocabItem[];
+  kanji: KanjiItem[];
+}
+
+export interface GameStats {
+  bestMatchSec: Record<TrackKey, number | null>;
+  quizPlayed: number;
+  totalCorrect: number;
 }
 
 export interface TrackProgress {
+  levelFilter: TrackLevelFilter;
   index: number;
   learnedIds: string[];
   history: number[];
@@ -60,7 +77,6 @@ export interface TrackProgress {
 }
 
 export interface StudyState {
-  levelFilter: LevelFilter;
   orderMode: OrderMode;
   showFurigana: boolean;
   theme: ThemeMode;

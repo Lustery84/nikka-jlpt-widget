@@ -1,38 +1,53 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Nunito", "Hiragino Maru Gothic ProN", "Hiragino Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-jp: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
-  --color-hanko: #E03E2D;
+  --font-jp: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
 }
 
+/* Mochi Sakura (Default Cute Light Theme) */
 :root {
-  --bg-page: #0B0D10;
-  --bg-card: #13161B;
-  --bg-elevated: #191D24;
-  --border-hairline: rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-primary: #F3F5F8;
-  --text-secondary: #98A2B3;
-  --text-muted: #667085;
-  --accent: #E03E2D;
-  --accent-soft: rgba(224, 62, 45, 0.14);
-  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.36);
+  --bg-page: #FFF7FA;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #FCEEF4;
+  --bg-dock: rgba(255, 255, 255, 0.88);
+  --border-hairline: rgba(232, 74, 127, 0.14);
+  --border-strong: rgba(232, 74, 127, 0.28);
+  --text-primary: #241720;
+  --text-secondary: #6B5564;
+  --text-muted: #988190;
+  --accent: #E84A7F;
+  --accent-hover: #D63A6F;
+  --accent-soft: rgba(232, 74, 127, 0.12);
+  --mint: #15A36E;
+  --mint-soft: rgba(21, 163, 110, 0.14);
+  --coral: #E5484D;
+  --coral-soft: rgba(229, 72, 77, 0.13);
+  --shadow-card: 0 12px 28px rgba(232, 74, 127, 0.08), 0 2px 8px rgba(36, 23, 32, 0.03);
+  --shadow-float: 0 18px 40px rgba(232, 74, 127, 0.14), 0 4px 12px rgba(36, 23, 32, 0.05);
 }
 
-html.light {
-  --bg-page: #F5F6F8;
-  --bg-card: #FFFFFF;
-  --bg-elevated: #EDF0F5;
-  --border-hairline: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.16);
-  --text-primary: #101828;
-  --text-secondary: #475467;
-  --text-muted: #667085;
-  --accent: #D63324;
-  --accent-soft: rgba(214, 51, 36, 0.1);
-  --shadow-card: 0 10px 28px rgba(15, 23, 42, 0.06);
+/* Midnight Sakura (Dark Mode) */
+html.dark {
+  --bg-page: #131118;
+  --bg-card: #1D1924;
+  --bg-elevated: #272130;
+  --bg-dock: rgba(29, 25, 36, 0.9);
+  --border-hairline: rgba(255, 210, 228, 0.1);
+  --border-strong: rgba(255, 210, 228, 0.2);
+  --text-primary: #FDF7FA;
+  --text-secondary: #B8A3B1;
+  --text-muted: #826E7C;
+  --accent: #F26493;
+  --accent-hover: #F57CA5;
+  --accent-soft: rgba(242, 100, 147, 0.16);
+  --mint: #34D399;
+  --mint-soft: rgba(52, 211, 153, 0.16);
+  --coral: #F87171;
+  --coral-soft: rgba(248, 113, 113, 0.16);
+  --shadow-card: 0 14px 30px rgba(0, 0, 0, 0.36);
+  --shadow-float: 0 20px 44px rgba(0, 0, 0, 0.5);
 }
 
 * {
@@ -42,6 +57,10 @@ html.light {
 html,
 body {
   background-color: var(--bg-page);
+  background-image:
+    radial-gradient(circle at 12% 8%, var(--accent-soft), transparent 42%),
+    radial-gradient(circle at 88% 92%, var(--accent-soft), transparent 40%);
+  background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-sans);
   overscroll-behavior-y: contain;
@@ -60,7 +79,24 @@ body {
   padding-bottom: max(env(safe-area-inset-bottom), 14px);
 }
 
-/* Custom thin scrollbar for detail sheet & browse modal */
+/* 3D Spatial Flip Card Utilities */
+.perspective-1000 {
+  perspective: 1100px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
